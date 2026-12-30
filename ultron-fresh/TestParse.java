@@ -87,4 +87,14 @@ public class TestParse{
   eq(Commands.parseMemory("ஞாபகம் வச்சுக்கோ நாளைக்கு site போகணும்"),"நாளைக்கு site போகணும்","memory text");
   t("என்ன ஞாபகம் வச்சிருக்க","memory_list");
   t("ஞாபகம் delete பண்ணு","memory_delete"); t("ஞாபகம் மறந்துடு","memory_delete");
+  // v15 exact Jack screenshot phrase: partial must execute, hi message to milk
+  String shot="வாட்ஸ் அப் ஓபன் பண்ணி மில்க் ஹாய்னு போடு";
+  t(shot,"whatsapp");
+  eq(Arrays.toString(Commands.parseMessage(shot)),"[milk, hi]","parse screenshot hi podu");
+  eq(Commands.isClearCommand(shot),true,"clear screenshot");
+  eq(Arrays.toString(Commands.parseMessage("வாட்ஸ் அப் ஓபன் பண்ணி மில்க் ஹாய் போடு")),"[milk, hi]","parse hi podu");
+  eq(Arrays.toString(Commands.parseMessage("WhatsApp open panni Milk hi podu")),"[milk, hi]","parse hi podu tanglish");
+  eq(Commands.isClearCommand("வாட்ஸ் அப் ஓபன் பண்ணி"),false,"not clear whatsapp no name/msg");
+  eq(Commands.isClearCommand("call Vijay"),true,"clear call");
+  eq(Commands.isClearCommand("call"),false,"not clear call no name");
   System.out.println("ALL PASS");}}

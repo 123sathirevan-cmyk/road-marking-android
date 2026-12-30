@@ -10,7 +10,7 @@ public class Commands {
         {"செட்டிங்ஸ்","settings"},{"மேப்ஸ்","maps"},{"ஜிமெயில்","gmail"},{"டிரைவ்","drive"},
         {"பிளே ஸ்டோர்","playstore"},{"டார்ச்","torch"},{"செல்ஃபி","selfie"},{"அலாரம்","alarm"},
         {"மெசேஜ்","message"},{"மெசேஜ்","message"},{"ஓபன்","open"},{"பண்ணு","pannu"},{"பண்ணி","panni"},
-        {"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"ஜாக்கு","jack"},{"ஜாக்","jack"},{"ஜாக","jack"},{"ஜேக்","jack"},{"அல்ட்ரான்","ultron"},{"ஆல்ட்ரான்","ultron"},{"அல்ட்ரா","ultron"},
+        {"ஹாய்னு போடு","hi"},{"ஹாய் போடு","hi"},{"ஹாய்னு","hi"},{"ஹாய்ன்னு","hi"},{"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"ஜாக்கு","jack"},{"ஜாக்","jack"},{"ஜாக","jack"},{"ஜேக்","jack"},{"அல்ட்ரான்","ultron"},{"ஆல்ட்ரான்","ultron"},{"அல்ட்ரா","ultron"},
         {"ஜார்விஸ்","jarvis"},{"கால்","call"},{"பேட்டரி","battery"},{"நேரம்","time"},{"மணி","mani"},
         {"நாளைக்கு","naalaikku"},{"அண்ணாக்கு","anna ku"},{"அண்ணா","anna"},{"சந்தானம்","santhanam"},
         {"ரேவதி","revathi"},{"கீர்த்தி","keerthi"},{"ஹனிஷா","hanisha"},{"தேஷிவன்","theshivan"},
@@ -72,6 +72,16 @@ public class Commands {
         if(n.matches(".*\\d+\\s*(plus|minus|perukku|vagu|\\+|-|x).*"))return "calc";
         return "unknown";
     }
+    // Clear enough to execute from a partial result without waiting for
+    // the final: whatsapp needs name+message, call needs a name, other
+    // known routes are complete on their own keyword.
+    public static boolean isClearCommand(String raw){
+        String r=route(raw);
+        if(r.equals("unknown"))return false;
+        if(r.equals("whatsapp"))return parseMessage(raw)!=null;
+        if(r.equals("call"))return parseCall(raw)!=null;
+        return true;
+    }
     // returns [name, message] or null
     public static String[] parseMessage(String raw){
         String n=stripWake(raw); // leading "Ultron" wake only; contact named Jack later stays
@@ -82,7 +92,8 @@ public class Commands {
         if(n.startsWith("la "))n=n.substring(3);
         String[] t=n.split(" ");
         List<String> toks=new ArrayList<>();
-        for(String x:t)if(!x.isEmpty()&&!x.equals("la"))toks.add(x);
+        // "hi podu" / "ஹாய்னு போடு" = put/send hi: podu/nu are filler here
+        for(String x:t)if(!x.isEmpty()&&!x.equals("la")&&!x.equals("podu"))toks.add(x);
         if(toks.size()>2&&toks.get(toks.size()-1).equals("nu"))toks.remove(toks.size()-1);
         if(toks.size()<2)return null;
         int ku=toks.indexOf("ku");

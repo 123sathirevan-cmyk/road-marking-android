@@ -13,6 +13,7 @@ public class MainActivity extends Activity {
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
     List<String[]> pendingChoices=null; String pendingMsg=""; String pendingKind="whatsapp"; List<String[]> appCache=null;
     Runnable partialExec,listenTimeout; boolean listenerSet=false,sessionActive=false,beepMuted=false; int listenRetry=0;
+    boolean partialScheduled=false;
 
     protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -214,6 +215,26 @@ public class MainActivity extends Activity {
         if(BubbleService.instance!=null)BubbleService.instance.onActivityBackground();
         else{BubbleService.activityForeground=false;BubbleService.activityListening=false;}
         super.onStop();}
+    // Reset every listening flag/callback so UI never sticks on கேக்குறேன்.
+    void finishListening(){
+        listening=false;sessionActive=false;BubbleService.activityListening=false;
+        partialScheduled=false;
+        if(partialExec!=null)handler.removeCallbacks(partialExec);
+        if(listenTimeout!=null)handler.removeCallbacks(listenTimeout);
+        unmuteBeep();setState(0);}
+    // Execute the latest partial once. Clear commands fire ~1.2s after
+    // first seen and are NOT pushed back by later partial revisions
+    // (that reset loop left Jack's WhatsApp command stuck listening).
+    void schedulePartialExecute(long delayMs){
+        if(executed||partialScheduled)return;
+        partialScheduled=true;
+        partialExec=()->{partialScheduled=false;
+            if(!executed&&listening&&!lastPartial.isEmpty()
+                    &&Commands.isClearCommand(lastPartial)){
+                String cmd=lastPartial;finishListening();
+                try{rec.cancel();}catch(Exception ignored){}
+                execute(cmd);}};
+        handler.postDelayed(partialExec,delayMs);}
     void startListen(){startListen(false);}
     void startListen(boolean isRetry){BubbleService.activityListening=true;
         // Command priority: service must fully release mic/recognizer NOW
@@ -222,7 +243,8 @@ public class MainActivity extends Activity {
         if(sessionActive)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}
         if(!SpeechRecognizer.isRecognitionAvailable(this)){say("Voice recognition இல்ல Jack");return;}
-        if(!isRetry){executed=false;lastPartial="";listenRetry=0;}
+        if(!isRetry){executed=false;lastPartial="";listenRetry=0;partialScheduled=false;
+            if(partialExec!=null)handler.removeCallbacks(partialExec);}
         // Reuse one recognizer; destroy/recreate caused mic on/off gaps.
         if(rec==null){rec=SpeechRecognizer.createSpeechRecognizer(this);listenerSet=false;}
         if(!listenerSet){listenerSet=true;
@@ -231,32 +253,43 @@ public class MainActivity extends Activity {
             public void onBeginningOfSpeech(){}
             public void onRmsChanged(float r){}
             public void onBufferReceived(byte[] b){}
-            public void onEndOfSpeech(){}
+            public void onEndOfSpeech(){
+                // Speech ended: if no final arrives quickly, run last partial.
+                if(!executed&&!lastPartial.isEmpty()&&Commands.isClearCommand(lastPartial))
+                    schedulePartialExecute(700);}
             public void onError(int e){sessionActive=false;
-                if(!executed&&!lastPartial.isEmpty()&&!Commands.route(lastPartial).equals("unknown")){
-                    listening=false;BubbleService.activityListening=false;execute(lastPartial);return;}
+                if(!executed&&!lastPartial.isEmpty()&&Commands.isClearCommand(lastPartial)){
+                    String cmd=lastPartial;finishListening();execute(cmd);return;}
                 // Gap swallowed the speech? Auto-retry once, UI stays "listening".
                 if(!executed&&listenRetry<1&&(e==SpeechRecognizer.ERROR_NO_MATCH
                         ||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)){
-                    listenRetry++;status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
+                    listenRetry++;partialScheduled=false;
+                    if(partialExec!=null)handler.removeCallbacks(partialExec);
+                    status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
                     handler.postDelayed(()->startListen(true),100);return;}
-                listening=false;BubbleService.activityListening=false;
-                setState(0);status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
+                finishListening();
+                status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
             public void onResults(Bundle r){
-                sessionActive=false;listening=false;BubbleService.activityListening=false;ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if(m==null||m.isEmpty()){setState(0);return;}
+                ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                finishListening();
+                if(m==null||m.isEmpty()){
+                    if(!executed&&!lastPartial.isEmpty()&&Commands.isClearCommand(lastPartial)){
+                        heard.setText("கேட்டது: "+lastPartial);execute(lastPartial);}
+                    else status.setText("Ready Jack. Mic தட்டி பேசுங்க.");
+                    return;}
                 String best=m.get(0);
-                for(String alt:m)if(!Commands.route(alt).equals("unknown")){best=alt;break;}
+                for(String alt:m)if(Commands.isClearCommand(alt)){best=alt;break;}
                 heard.setText("கேட்டது: "+best); execute(best);}
             public void onPartialResults(Bundle r){
                 ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if(m==null||m.isEmpty())return;
-                String p=m.get(0); heard.setText("கேட்டது: "+p);
+                String p=m.get(0);
+                for(String alt:m)if(Commands.isClearCommand(alt)){p=alt;break;}
+                heard.setText("கேட்டது: "+p);
                 if(p.equals(lastPartial))return; lastPartial=p;
-                if(partialExec!=null)handler.removeCallbacks(partialExec);
-                if(!Commands.route(p).equals("unknown")){
-                    partialExec=()->{if(!executed&&listening){listening=false;sessionActive=false;BubbleService.activityListening=false;try{rec.cancel();}catch(Exception ignored){}execute(p);}};
-                    handler.postDelayed(partialExec,2200);}}
+                // Clear command: execute in ~1.2s, later partial revisions
+                // update lastPartial but do not reset the timer.
+                if(Commands.isClearCommand(p))schedulePartialExecute(1200);}
             public void onEvent(int t,Bundle p){}
         });}
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -264,33 +297,32 @@ public class MainActivity extends Activity {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ta-IN");
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
-        // Long silence windows: full command (name + message) gets time.
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,5000);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,3500);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,6000);
+        // Silence windows: full command (name + message) gets time, but
+        // final result should not lag seconds behind clear partials.
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,3500);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,2500);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,4000);
         sessionActive=true; listening=true; setState(1);
         status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
         if(listenTimeout!=null)handler.removeCallbacks(listenTimeout);
         listenTimeout=()->{if(listening&&!executed){ // never stuck green
             if(lastPartial!=null&&!lastPartial.isEmpty()
-                    &&!Commands.route(lastPartial).equals("unknown")){
-                listening=false;sessionActive=false;BubbleService.activityListening=false;
-                try{rec.cancel();}catch(Exception ignored){}execute(lastPartial);}
+                    &&Commands.isClearCommand(lastPartial)){
+                String cmd=lastPartial;finishListening();
+                try{rec.cancel();}catch(Exception ignored){}execute(cmd);}
             else stopListen();}};
-        handler.postDelayed(listenTimeout,14000);
+        handler.postDelayed(listenTimeout,10000);
         muteBeep();
         try{rec.startListening(i);}catch(Exception e){sessionActive=false;
             handler.postDelayed(()->startListen(true),300);}
     }
-    void stopListen(){listening=false;sessionActive=false;BubbleService.activityListening=false;
-        if(partialExec!=null)handler.removeCallbacks(partialExec);
-        if(listenTimeout!=null)handler.removeCallbacks(listenTimeout);
-        if(rec!=null)rec.cancel();unmuteBeep();setState(0);
+    void stopListen(){finishListening();
+        if(rec!=null)rec.cancel();
         status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
     // ---- Execute ----
     void execute(String raw){
         if(executed)return; executed=true;
-        if(partialExec!=null)handler.removeCallbacks(partialExec);
+        finishListening();
         if(pendingChoices!=null){pickPending(raw);setState(0);return;}
         String route=Commands.route(raw); String n=Commands.normalize(raw);
         action.setText("செய்தது: route="+route);
