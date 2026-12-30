@@ -106,6 +106,8 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
     @Override public void onVoiceChanged(String label, boolean hasTamilVoice) {
         runOnUiThread(() -> {
             voiceView.setText(label);
+            voiceView.setTextColor(Color.parseColor(hasTamilVoice ? "#8FB8C9" : "#FFD166"));
+            voiceView.setTextSize(hasTamilVoice ? 13 : 15);
             ttsSettingsBtn.setVisibility(hasTamilVoice ? View.GONE : View.VISIBLE);
         });
     }
@@ -245,7 +247,7 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         voiceBtn.setOnClickListener(v -> core.cycleVoice());
         root.addView(voiceBtn);
 
-        ttsSettingsBtn = makeButton("Tamil குரல் download (TTS Settings)");
+        ttsSettingsBtn = makeButton("⬇ Tamil குரல் download பண்ணுங்க (TTS Settings)");
         ttsSettingsBtn.setVisibility(core.hasTamilVoice() ? View.GONE : View.VISIBLE);
         ttsSettingsBtn.setOnClickListener(v -> core.openTtsSettings());
         root.addView(ttsSettingsBtn);

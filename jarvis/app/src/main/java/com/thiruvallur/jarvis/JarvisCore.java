@@ -174,6 +174,24 @@ public class JarvisCore {
         });
     }
 
+    private boolean isTamilVoice(Voice v) {
+        if (v == null) return false;
+        String lang = v.getLocale() == null ? "" : v.getLocale().getLanguage();
+        String name = v.getName() == null ? "" : v.getName().toLowerCase(Locale.ROOT);
+        return "ta".equals(lang) || name.startsWith("ta-") || name.startsWith("ta_")
+                || name.contains("ta-in") || name.contains("tamil");
+    }
+
+    private boolean isVoiceInstalled(Voice v) {
+        try {
+            Set<String> features = v.getFeatures();
+            return features == null
+                    || !features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     private void collectVoices() {
         voiceCandidates.clear();
         hasTamilVoice = false;
@@ -181,18 +199,19 @@ public class JarvisCore {
             Set<Voice> voices = tts.getVoices();
             if (voices != null) {
                 List<Voice> tamil = new ArrayList<>();
-                List<Voice> indian = new ArrayList<>();
+                List<Voice> fallback = new ArrayList<>();
                 for (Voice v : voices) {
                     if (v == null || v.getLocale() == null) continue;
+                    if (!isVoiceInstalled(v)) continue; // listed but not downloaded: setVoice would silently fall back (e.g. Hindi)
                     String lang = v.getLocale().getLanguage();
                     String country = v.getLocale().getCountry();
-                    if ("ta".equals(lang)) {
+                    if (isTamilVoice(v)) {
                         tamil.add(v);
-                        hasTamilVoice = true;
                     } else if ("IN".equals(country)
                             || "hi".equals(lang) || "te".equals(lang)
-                            || "ml".equals(lang) || "kn".equals(lang)) {
-                        indian.add(v);
+                            || "ml".equals(lang) || "kn".equals(lang)
+                            || "en".equals(lang)) {
+                        fallback.add(v);
                     }
                 }
                 Comparator<Voice> byQuality = (a, b) -> {
@@ -204,24 +223,54 @@ public class JarvisCore {
                     return a.getLatency() - b.getLatency();
                 };
                 Collections.sort(tamil, byQuality);
-                Collections.sort(indian, byQuality);
-                voiceCandidates.addAll(tamil);
-                voiceCandidates.addAll(indian);
+                // Fallback only when NO Tamil voice: prefer en-IN, Hindi last.
+                Collections.sort(fallback, (a, b) -> {
+                    int ra = fallbackRank(a), rb = fallbackRank(b);
+                    if (ra != rb) return ra - rb;
+                    return byQuality.compare(a, b);
+                });
+                if (!tamil.isEmpty()) {
+                    // Tamil replies must use a Tamil voice. Never mix in hi-IN etc.
+                    hasTamilVoice = true;
+                    voiceCandidates.addAll(tamil);
+                } else {
+                    hasTamilVoice = false;
+                    voiceCandidates.addAll(fallback);
+                }
             }
         } catch (Exception ignored) {
         }
         if (!voiceCandidates.isEmpty()) {
             String saved = prefs().getString(KEY_VOICE, null);
             voiceIndex = 0;
+            boolean savedFound = false;
             if (saved != null) {
                 for (int i = 0; i < voiceCandidates.size(); i++) {
                     if (saved.equals(voiceCandidates.get(i).getName())) {
                         voiceIndex = i;
+                        savedFound = true;
                         break;
                     }
                 }
+                if (!savedFound) {
+                    // e.g. v2 saved a Hindi voice; forget it so Tamil wins.
+                    prefs().edit().remove(KEY_VOICE).apply();
+                }
             }
-            applyVoice(voiceCandidates.get(voiceIndex), false);
+            // Apply, skipping any voice the engine rejects.
+            boolean applied = false;
+            for (int tries = 0; tries < voiceCandidates.size(); tries++) {
+                int idx = (voiceIndex + tries) % voiceCandidates.size();
+                if (applyVoice(voiceCandidates.get(idx), false)) {
+                    voiceIndex = idx;
+                    applied = true;
+                    break;
+                }
+            }
+            if (!applied) {
+                voiceIndex = 0;
+                applyVoice(voiceCandidates.get(0), false);
+            }
         } else {
             int result = tts.setLanguage(new Locale("ta", "IN"));
             if (result == TextToSpeech.LANG_MISSING_DATA
@@ -236,17 +285,27 @@ public class JarvisCore {
         }
     }
 
+    private int fallbackRank(Voice v) {
+        String lang = v.getLocale() == null ? "" : v.getLocale().getLanguage();
+        String country = v.getLocale() == null ? "" : v.getLocale().getCountry();
+        if ("en".equals(lang) && "IN".equals(country)) return 0;
+        if ("en".equals(lang)) return 1;
+        if ("hi".equals(lang)) return 9; // Hindi reading Tamil sounds bad: last resort
+        return 5;
+    }
+
     private boolean femaleHint(Voice v) {
         String n = v.getName() == null ? "" : v.getName().toLowerCase(Locale.ROOT);
         return n.contains("female") || n.contains("-f-") || n.endsWith("-f")
                 || n.contains("woman") || n.contains("girl");
     }
 
-    private void applyVoice(Voice v, boolean save) {
-        if (tts == null || v == null) return;
+    private boolean applyVoice(Voice v, boolean save) {
+        if (tts == null || v == null) return false;
+        boolean ok = false;
         try {
             tts.setLanguage(v.getLocale());
-            tts.setVoice(v);
+            ok = tts.setVoice(v) == TextToSpeech.SUCCESS;
         } catch (Exception ignored) {
         }
         tts.setPitch(1.05f);
@@ -257,24 +316,29 @@ public class JarvisCore {
         if (listener != null) {
             listener.onVoiceChanged(voiceLabel(), hasTamilVoice);
         }
+        return ok;
     }
 
     public String voiceLabel() {
         if (voiceCandidates.isEmpty() || voiceIndex < 0
                 || voiceIndex >= voiceCandidates.size()) {
-            return hasTamilVoice ? "குரல்: Tamil (phone default)"
-                    : "⚠ Tamil குரல் phone-ல இல்ல Jack";
+            return hasTamilVoice ? "குரல்: Tamil ✓ (phone default)"
+                    : "⚠ Tamil குரல் phone-ல இல்ல Jack! கீழ button தட்டி Tamil குரல் download பண்ணுங்க.";
         }
         Voice v = voiceCandidates.get(voiceIndex);
-        return "குரல்: " + v.getName() + " (" + v.getLocale().toLanguageTag() + ")"
-                + (hasTamilVoice ? "" : " ⚠ Tamil குரல் இல்ல");
+        String tag = v.getLocale().toLanguageTag();
+        if (isTamilVoice(v)) {
+            return "குரல்: Tamil ✓ " + v.getName() + " (" + tag + ")";
+        }
+        return "⚠ Tamil குரல் இல்ல Jack! இப்போ " + tag + " குரல் (" + v.getName()
+                + "). கீழ button தட்டி Tamil குரல் download பண்ணுங்க.";
     }
 
     public boolean hasTamilVoice() {
         return hasTamilVoice;
     }
 
-    /** Cycle to next voice and speak a sample. */
+    /** Cycle to next voice (Tamil voices first/only when present) and speak a sample. */
     public void cycleVoice() {
         if (voiceCandidates.isEmpty()) {
             reply("Jack, இந்த phone-ல Tamil குரல் இல்ல. கீழ இருக்குற button தட்டி "
@@ -282,8 +346,18 @@ public class JarvisCore {
             return;
         }
         voiceIndex = (voiceIndex + 1) % voiceCandidates.size();
-        applyVoice(voiceCandidates.get(voiceIndex), true);
-        speak("வணக்கம் Jack, இந்த குரல் நல்லா இருக்கா?");
+        Voice v = voiceCandidates.get(voiceIndex);
+        applyVoice(v, true);
+        if (listener != null) {
+            listener.onReply(voiceLabel());
+            listener.onVoiceChanged(voiceLabel(), hasTamilVoice);
+        }
+        if (isTamilVoice(v)) {
+            speak("வணக்கம் Jack, இந்த Tamil குரல் நல்லா இருக்கா?");
+        } else {
+            speak("Jack, Tamil குரல் இல்ல. இது " + v.getLocale().getDisplayLanguage()
+                    + " குரல். Tamil குரல் download பண்ணுங்க.");
+        }
     }
 
     public void openTtsSettings() {
@@ -683,7 +757,10 @@ public class JarvisCore {
         String heardText = raw == null ? "" : raw.trim();
         heard("கேட்டது: " + heardText);
         String t = heardText.toLowerCase(Locale.ROOT);
-        t = t.replaceFirst("^(hey\\s+)?(jarvis|milk|ஜார்விஸ்|மில்க்)[,\\s]+", "");
+        t = t.replaceFirst("^(hey\\s+)?(jarvis|milk|ஜார்விஸ்|மில்க்|ஜார்விஸ|மில்க)[,\\s]+", "");
+        // Mishears like "கால் மில்க்" / "call milk": wake name is never a contact.
+        t = t.replaceAll("(^|[\\s,])(jarvis|milk|ஜார்விஸ்|மில்க்|ஜார்விஸ|மில்க)(?=$|[\\s,])", "$1")
+                .replaceAll("\\s+", " ").trim();
 
         if (has(t, "bubble off", "bubble close", "பபுள் ஆஃப்", "வட்டம் மூடு")) {
             commandLoopActive = false;
@@ -1113,7 +1190,7 @@ public class JarvisCore {
         Collections.addAll(stop, "call", "phone", "pannu", "pannunga", "please",
                 "ku", "kku", "sir", "jarvis", "milk",
                 "கால்", "போன்", "பண்ணு", "பண்ணுங்க", "கூப்பிடு", "க்கு", "கு",
-                "ஜார்விஸ்", "மில்க்", "சார்");
+                "ஜார்விஸ்", "மில்க்", "ஜார்விஸ", "மில்க", "சார்", "jack", "ஜாக்");
         StringBuilder sb = new StringBuilder();
         for (String token : lower.split("[\\s,.-]+")) {
             String tok = token.trim();
