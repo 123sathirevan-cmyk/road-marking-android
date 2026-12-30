@@ -19,6 +19,13 @@ public class Commands {
         {"போடு","podu"},{"ரோடு மார்க்கிங்","road marking"},{"ரோடு","road"},{"மார்க்கிங்","marking"},{"போட்டோ","photo"},{"கேலரி","gallery"},{"திருவள்ளூர்","thiruvallur"},{"அக்கா","akka"},{"அக்காவுக்கு","akka ku"},{"தம்பி","thambi"},{"சார்","sir"},{"மேடம்","madam"},{"திறந்து","open"},{"ஆக்டிவேட்","open"},{"activate","open"},{"பாட்டு","song"},{"தேடு","search"},{"இன்னைக்கு","today"},{"தேதி","date"},
         {"வானிலை","weather"},{"மழை","rain"},{"வருமா","varuma"},{"டாலர்","dollar"},{"யூரோ","euro"},{"பவுண்ட்","pound"},{"திர்ஹாம்","dirham"},{"ரூபாய்","rupee"},{"கரன்சி","currency"},{"ஞாபகம்","memory"},{"வச்சுக்கோ","remember"},{"வச்சிருக்க","remembered"},{"மறந்துடு","forget"},{"டெலீட்","delete"},{"காலை","morning"},{"செய்தி","brief"},{"பத்தி","pathi"},{"யார்","yaar"},{"விக்கிப்பீடியா","wikipedia"},{"விஜய்","vijay"},{"விடையூர்","vijay"},{"கூப்பிடு","call"},{"போன் பண்ணு","call"},{"அனுப்புங்க","anuppu"},{"அனுப்பு","anuppu"},{"அனுப்பிடு","anuppu"}
     };
+    // v19 English+Tamil: English command = Latin letters, no Tamil script
+    public static boolean hasTamil(String s){return s!=null&&s.matches(".*[\\u0B80-\\u0BFF].*");}
+    public static boolean isEnglish(String s){
+        if(s==null||hasTamil(s))return false;
+        String n=normalize(s);
+        return n.matches(".*[a-z].*")&&has(n,"open","call","whatsapp","message","send","torch","battery","time","date","weather","alarm","volume","search","help","instagram","youtube","camera","settings","please","what","who","how","turn","switch","play","remind","remember","morning");
+    }
     public static String normalize(String s){
         if(s==null)return "";
         s=s.toLowerCase(Locale.ROOT).trim();

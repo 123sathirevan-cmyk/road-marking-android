@@ -3,6 +3,7 @@ import android.app.*; import android.content.*; import android.content.pm.Servic
 import android.graphics.PixelFormat; import android.media.*; import android.os.*; import android.provider.Settings;
 import android.speech.*; import android.speech.tts.*; import android.view.*; import android.widget.Toast;
 import java.util.*;
+// v18 light, background mic steady: continuous AudioRecord session, recognizer only on speech energy.
 // v14 light: NO native libs/model (sherpa builds v10-v13 failed install on Jack's Samsung).
 // Wake = VAD continuous AudioRecord + recognizer check for "Ultron".
 // Bubble + wake word. Wake flow: hear "Ultron" (leading word only) -> speak "சொல்லு Jack" ->
@@ -28,8 +29,8 @@ public class BubbleService extends Service {
     // to the v6 recognizer-loop.
     private AudioRecord vadRec; private Thread vadThread;
     private volatile boolean vadRunning=false, vadFallback=false, checkingSpeech=false;
-    private int checkRetry=0;
-    private volatile int captureGen=0; // bumped on stop: stale VAD threads must not wake/fallback
+    private int checkRetry=0; private String checkLang="ta-IN";
+    private volatile int captureGen=0; private volatile long lastVadFrameMs=0; private int vadFailStreak=0; // bumped on stop: stale VAD threads must not wake/fallback
     public static volatile String wakeMode="";
     void diag(String d){getSharedPreferences("u",0).edit().putString("wakeDiag",d).apply();}
     public IBinder onBind(Intent i){return null;}
@@ -68,7 +69,11 @@ public class BubbleService extends Service {
                     sessionActive=false;checkingSpeech=false;
                     if(rec!=null){try{rec.cancel();}catch(Exception ignored){}}
                     status("Wake: session timeout, restart…");}
-                if(!vadRunning&&!sessionActive)startWake();
+                if(vadRunning&&(vadThread==null||!vadThread.isAlive()
+                        ||System.currentTimeMillis()-lastVadFrameMs>3000)){
+                    diag("watchdog: mic capture died/stale, restart");
+                    stopVadCapture(); startWake();
+                }else if(!vadRunning&&!sessionActive&&!checkingSpeech)startWake();
             }
             handler.postDelayed(this,4000);
         }};
@@ -84,7 +89,7 @@ public class BubbleService extends Service {
             PendingIntent pi=PendingIntent.getActivity(this,0,open,
                 PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Notification n=new Notification.Builder(this,"ultron").setContentTitle("Ultron ready")
-                .setContentText("Ultron-னு கூப்பிடுங்க, அல்லது bubble tap பண்ணுங்க")
+                .setContentText("Say Ultron / Ultron-னு கூப்பிடுங்க, or tap bubble")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(pi).build();
             if(Build.VERSION.SDK_INT>=34)
                 startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -194,8 +199,12 @@ public class BubbleService extends Service {
             status("Wake: paused (app open) ✓");return;} // MainActivity owns mic; onActivityBackground resumes
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 !=android.content.pm.PackageManager.PERMISSION_GRANTED){scheduleWake(5000);return;}
-        if(!vadFallback&&startVad())return; // continuous capture, steady mic
-        startRecognizerWake();
+        if(startVad()){vadFailStreak=0;return;} // continuous capture, steady mic
+        // Silent state NEVER cycles the recognizer (that was the tak-tak mic
+        // on/off). If AudioRecord fails, retry capture with backoff instead.
+        vadFailStreak++;
+        status("Wake: mic restart…");
+        scheduleWake(Math.min(5000,500L*vadFailStreak));
     }
 
     // Continuous AudioRecord + adaptive energy VAD. Mic indicator stays steady
@@ -210,33 +219,39 @@ public class BubbleService extends Service {
             if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
             vadRec.startRecording();
             if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new Exception("not recording");
-            vadRunning=true; final int gen=++captureGen; status("Wake: VAD கேக்குது ✓ (Ultron-னு கூப்பிடுங்க)"); diag("VAD listening (light v14, no native libs)");
+            vadRunning=true; checkingSpeech=false; lastVadFrameMs=System.currentTimeMillis(); final int gen=++captureGen; status("Wake: mic ON steady ✓"); diag("mic ON steady (v19 English+Tamil, recognizer only on speech)");
             if(orb!=null)orb.setState(1);
             vadThread=new Thread(()->{
                 short[] buf=new short[320]; // 20ms frames @16k
-                double noise=300; int loud=0;
+                double noise=250; int loud=0; int readErr=0;
                 while(vadRunning&&gen==captureGen){
                     int n;
                     try{n=vadRec.read(buf,0,buf.length);}catch(Exception e){break;}
-                    if(n<=0){try{Thread.sleep(20);}catch(Exception ignored){}continue;}
+                    if(n<=0){if(++readErr>50)break; // capture died: watchdog/exit restarts
+                        try{Thread.sleep(20);}catch(Exception ignored){}continue;}
+                    readErr=0; lastVadFrameMs=System.currentTimeMillis();
                     double sum=0; for(int i=0;i<n;i++)sum+=(double)buf[i]*buf[i];
                     double rms=Math.sqrt(sum/n);
                     // adaptive noise floor (slow rise, fast fall)
                     if(rms<noise)noise=noise*0.95+rms*0.05;
                     else noise=noise*0.999+rms*0.001;
-                    double thresh=Math.max(600,noise*2.8);
+                    double thresh=Math.max(550,noise*2.7);
                     if(rms>thresh){if(++loud>=2){ // ~40ms: trigger fast so "Jack" onset isn't missed
-                        loud=0;
+                        loud=0; checkingSpeech=true; // guard watchdog during handoff
                         handler.post(this::onSpeechEnergy);
                         break; // thread ends; recognizer check takes mic
                     }}else loud=0;
                 }
-                if(gen==captureGen)vadRunning=false; // thread ended: allow restart
+                if(gen==captureGen){vadRunning=false;
+                    // Capture died on its own (not speech handoff/stop): restart it
+                    // so background mic returns to steady ON without user action.
+                    if(!checkingSpeech&&running&&wakeOn()&&!activityForeground)
+                        handler.post(()->scheduleWake(300));}
             },"ultron-vad");
             vadThread.setDaemon(true); vadThread.start();
             return true;
         }catch(Exception e){
-            vadFallback=true; status("Wake: recognizer loop (VAD fallback)");
+            vadFallback=true; diag("AudioRecord fail: "+e.getMessage());
             stopVadCapture(); return false;
         }
     }
@@ -251,9 +266,9 @@ public class BubbleService extends Service {
     // recognizer may catch the tail, so a known command also counts as wake.
     void onSpeechEnergy(){
         stopVadCapture();
-        if(!running||!wakeOn()||waking||activityForeground||activityListening){scheduleWake(800);return;}
-        if(audio!=null&&audio.getMode()!=AudioManager.MODE_NORMAL){scheduleWake(3000);return;} // in a call
-        checkingSpeech=true; checkRetry=0; status("Wake: checking… (சத்தம் கேட்டது)");
+        if(!running||!wakeOn()||waking||activityForeground||activityListening){checkingSpeech=false;scheduleWake(800);return;}
+        if(audio!=null&&audio.getMode()!=AudioManager.MODE_NORMAL){checkingSpeech=false;scheduleWake(3000);return;} // in a call
+        checkingSpeech=true; checkRetry=0; checkLang="ta-IN"; status("Wake: checking… (சத்தம் கேட்டது)");
         startRecognizerWake();
     }
     void startRecognizerWake(){
@@ -278,7 +293,7 @@ public class BubbleService extends Service {
                         if(checkRetry<1&&(e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                                 ||e==SpeechRecognizer.ERROR_NO_MATCH
                                 ||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)){
-                            checkRetry++;
+                            checkRetry++; checkLang="en-IN";
                             try{rec.cancel();}catch(Exception ignored){}
                             handler.postDelayed(()->{if(checkingSpeech&&running
                                 &&!activityForeground)startRecognizerWake();},300);
@@ -333,7 +348,8 @@ public class BubbleService extends Service {
             });}
             Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ta-IN");
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,checkLang);
+            i.putExtra("android.speech.extra.ADDITIONAL_LANGUAGES",new String[]{"ta-IN","en-IN"});
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             // Long sessions: don't cut Jack off mid-sentence / cycle so often.

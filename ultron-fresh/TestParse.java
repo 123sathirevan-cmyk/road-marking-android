@@ -124,4 +124,8 @@ public class TestParse{
   eq(Commands.choiceIndex("number three",3),2,"choice number three");
   eq(Commands.choiceIndex("மூன்றாவது",3),2,"choice moondravadhu");
   eq(Commands.choiceIndex("21",3),-1,"choice 21 no");
-System.out.println("ALL PASS");}}
+eq(Commands.isEnglish("open instagram"),true,"english open");
+  eq(Commands.isEnglish("what is the time"),true,"english time");
+  eq(Commands.isEnglish("இன்ஸ்டாகிராம் ஓபன் பண்ணு"),false,"tamil not english");
+  eq(Commands.hasTamil("சொல்லு Jack"),true,"has tamil");
+  System.out.println("ALL PASS");}}

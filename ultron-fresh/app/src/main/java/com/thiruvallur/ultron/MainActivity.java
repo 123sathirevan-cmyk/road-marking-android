@@ -13,7 +13,7 @@ public class MainActivity extends Activity {
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
     List<String[]> pendingChoices=null; String pendingMsg=""; String pendingKind="whatsapp"; int pendingRetries=0; List<String[]> appCache=null;
     Runnable partialExec,listenTimeout; boolean listenerSet=false,sessionActive=false,beepMuted=false; int listenRetry=0;
-    boolean partialScheduled=false;
+    boolean partialScheduled=false; boolean lastEnglish=false; String listenLang="ta-IN";
 
     protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -23,27 +23,27 @@ public class MainActivity extends Activity {
         col.setGravity(Gravity.CENTER_HORIZONTAL); col.setPadding(40,30,40,30);
         ScrollView sv=new ScrollView(this); sv.addView(col); root.addView(sv);
         TextView title=tv("ULTRON",34,0xFF67E8F9,true); col.addView(title);
-        col.addView(tv("Jack personal assistant — mic தட்டி பேசுங்க",15,0xFFCBD5E1,false));
+        col.addView(tv("Jack personal assistant — Tap mic / mic தட்டி பேசுங்க",15,0xFFCBD5E1,false));
         orb=new OrbView(this); LinearLayout.LayoutParams ol=new LinearLayout.LayoutParams(420,420);
         ol.gravity=Gravity.CENTER_HORIZONTAL; orb.setLayoutParams(ol); col.addView(orb);
         orb.setOnClickListener(v->toggleListen());
-        status=tv("Ready Jack. Mic தட்டி பேசுங்க.",18,0xFFFFFFFF,false); col.addView(status);
-        heard=tv("கேட்டது: —",16,0xFFFBBF24,false); col.addView(heard);
-        action=tv("செய்தது: —",16,0xFFA7F3D0,false); col.addView(action);
+        status=tv("Ready Jack. Tap mic / Mic தட்டி பேசுங்க.",18,0xFFFFFFFF,false); col.addView(status);
+        heard=tv("Heard / கேட்டது: —",16,0xFFFBBF24,false); col.addView(heard);
+        action=tv("Done / செய்தது: —",16,0xFFA7F3D0,false); col.addView(action);
         perm=tv("",14,0xFF86EFAC,false); col.addView(perm);
-        voiceLine=tv("குரல்: …",13,0xFF94A3B8,false); col.addView(voiceLine);
+        voiceLine=tv("Voice / குரல்: …",13,0xFF94A3B8,false); col.addView(voiceLine);
         bubbleLine=tv("",15,0xFF67E8F9,false); col.addView(bubbleLine);
-        micBtn=btn("🎤 பேசுங்க JACK"); micBtn.setOnClickListener(v->toggleListen()); col.addView(micBtn);
-        bubbleBtn=btn("🔵 BUBBLE ON (மேல மிதக்கும்)"); bubbleBtn.setOnClickListener(v->bubbleOn()); col.addView(bubbleBtn);
-        Button off=btn("BUBBLE OFF"); off.setOnClickListener(v->{getSharedPreferences("u",0).edit().putBoolean("bubbleOn",false).apply();stopService(new Intent(this,BubbleService.class));say("Bubble off Jack");}); col.addView(off);
-        Button wakeTest=btn("🧪 WAKE TEST (Ultron கூப்பிடுங்க)"); wakeTest.setOnClickListener(v->wakeTest()); col.addView(wakeTest);
+        micBtn=btn("🎤 SPEAK / பேசுங்க JACK"); micBtn.setOnClickListener(v->toggleListen()); col.addView(micBtn);
+        bubbleBtn=btn("🔵 BUBBLE ON / குமிழி ON (மேல மிதக்கும்)"); bubbleBtn.setOnClickListener(v->bubbleOn()); col.addView(bubbleBtn);
+        Button off=btn("BUBBLE OFF / குமிழி OFF"); off.setOnClickListener(v->{getSharedPreferences("u",0).edit().putBoolean("bubbleOn",false).apply();stopService(new Intent(this,BubbleService.class));say("Bubble off Jack");}); col.addView(off);
+        Button wakeTest=btn("🧪 WAKE TEST / சோதனை (Ultron கூப்பிடுங்க)"); wakeTest.setOnClickListener(v->wakeTest()); col.addView(wakeTest);
         wakeBtn=btn(""); wakeBtn.setOnClickListener(v->toggleWake()); col.addView(wakeBtn); updateWakeBtn();
-        col.addView(tv("Wake word ON-னா background-ல கேட்டுக்கிட்டே இருக்கும், battery கொஞ்சம் அதிகம் use ஆகும் Jack",13,0xFF94A3B8,false));
-        voiceBtn=btn("🎙 குரல் மாத்து"); voiceBtn.setOnClickListener(v->cycleVoice()); col.addView(voiceBtn);
-        col.addView(tv("குரல் list — பிடிச்ச குரலை தட்டுங்க, sample கேக்கும் 👇",15,0xFF67E8F9,false));
+        col.addView(tv("Wake ON: background mic steady ON / பின்னாடி mic ON-லயே இருக்கும், battery கொஞ்சம் அதிகம் use ஆகும் Jack",13,0xFF94A3B8,false));
+        voiceBtn=btn("🎙 CHANGE VOICE / குரல் மாத்து"); voiceBtn.setOnClickListener(v->cycleVoice()); col.addView(voiceBtn);
+        col.addView(tv("Voice list / குரல் list — tap a voice / பிடிச்ச குரலை தட்டுங்க 👇",15,0xFF67E8F9,false));
         voiceList=new LinearLayout(this); voiceList.setOrientation(LinearLayout.VERTICAL); col.addView(voiceList);
         voiceNote=tv("",13,0xFFFBBF24,false); col.addView(voiceNote);
-        dlBtn=btn("⬇ இன்னும் Tamil குரல் download பண்ணுங்க"); dlBtn.setBackgroundColor(0xFF7C2D12);
+        dlBtn=btn("⬇ Download voices / குரல் download பண்ணுங்க"); dlBtn.setBackgroundColor(0xFF7C2D12);
         dlBtn.setOnClickListener(v->{try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}}); col.addView(dlBtn);
         setContentView(root);
         requestPerms(); initTts(); updatePerm();
@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
     void handleIntent(Intent i){
         if(i==null)return;
         String cmd=i.getStringExtra("command");
-        if(cmd!=null&&!cmd.trim().isEmpty()){heard.setText("கேட்டது: "+cmd);
+        if(cmd!=null&&!cmd.trim().isEmpty()){heard.setText("Heard / கேட்டது: "+cmd);
             handler.postDelayed(()->{executed=false;execute(cmd);},500);return;}
         if(i.getBooleanExtra("listen",false))handler.postDelayed(this::startListen,500);}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
@@ -200,8 +200,18 @@ public class MainActivity extends Activity {
         try{AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
             if(am!=null)am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                 AudioManager.ADJUST_UNMUTE,0);}catch(Exception ignored){}}
-    void say(String s){unmuteBeep();action.setText("செய்தது: "+s);status.setText(s);
-        if(ttsReady)tts.speak(s,TextToSpeech.QUEUE_FLUSH,null,"u1");}
+    void sayBi(String ta,String en){say(lastEnglish?en:ta);}
+    void say(String s){unmuteBeep();action.setText("Done / செய்தது: "+s);status.setText(s);
+        if(ttsReady){boolean en=!Commands.hasTamil(s);
+            // v19: Tamil reply -> Tamil voice, English reply -> English (India) voice
+            Voice best=null;int bs=Integer.MIN_VALUE;
+            for(Voice v:taVoices){boolean vEn=v.getLocale().getLanguage().equals("en");
+                if(vEn!=en)continue;
+                int sc=Commands.voiceScore(v.getName())+v.getQuality()/20;
+                if(sc>bs){bs=sc;best=v;}}
+            if(best!=null){tts.setVoice(best);tts.setLanguage(best.getLocale());}
+            else tts.setLanguage(en?new Locale("en","IN"):new Locale("ta","IN"));
+            tts.speak(s,TextToSpeech.QUEUE_FLUSH,null,"u1");}}
     void setState(int s){orb.setState(s);lines.setState(s);}
     // ---- Listening: tap once ----
     void toggleListen(){if(listening)stopListen();else startListen();}
@@ -245,13 +255,13 @@ public class MainActivity extends Activity {
         if(sessionActive)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}
         if(!SpeechRecognizer.isRecognitionAvailable(this)){say("Voice recognition இல்ல Jack");return;}
-        if(!isRetry){executed=false;lastPartial="";listenRetry=0;partialScheduled=false;
+        if(!isRetry){executed=false;lastPartial="";listenRetry=0;listenLang="ta-IN";partialScheduled=false;
             if(partialExec!=null)handler.removeCallbacks(partialExec);}
         // Reuse one recognizer; destroy/recreate caused mic on/off gaps.
         if(rec==null){rec=SpeechRecognizer.createSpeechRecognizer(this);listenerSet=false;}
         if(!listenerSet){listenerSet=true;
         rec.setRecognitionListener(new RecognitionListener(){
-            public void onReadyForSpeech(Bundle p){listening=true;setState(1);status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");}
+            public void onReadyForSpeech(Bundle p){listening=true;setState(1);status.setText("🟢 Listening / கேக்குறேன் Jack, speak / பேசுங்க...");}
             public void onBeginningOfSpeech(){}
             public void onRmsChanged(float r){}
             public void onBufferReceived(byte[] b){}
@@ -265,31 +275,31 @@ public class MainActivity extends Activity {
                     // 1s grace for a late final before using the partial
                     schedulePartialExecute(1000);return;}
                 // Gap swallowed the speech? Auto-retry once, UI stays "listening".
-                if(!executed&&listenRetry<1&&(e==SpeechRecognizer.ERROR_NO_MATCH
+                if(!executed&&listenRetry<2&&(e==SpeechRecognizer.ERROR_NO_MATCH
                         ||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)){
-                    listenRetry++;partialScheduled=false;
+                    listenRetry++;listenLang=listenRetry>=2?"en-IN":"ta-IN";partialScheduled=false;
                     if(partialExec!=null)handler.removeCallbacks(partialExec);
-                    status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
+                    status.setText("🟢 Listening / கேக்குறேன் Jack, speak / பேசுங்க...");
                     handler.postDelayed(()->startListen(true),100);return;}
                 finishListening();
-                status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
+                status.setText("Ready Jack. Tap mic / Mic தட்டி பேசுங்க.");}
             public void onResults(Bundle r){
                 ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 finishListening();
                 if(m==null||m.isEmpty()){
                     if(!executed&&!lastPartial.isEmpty()&&Commands.isClearCommand(lastPartial)){
-                        heard.setText("கேட்டது: "+lastPartial);execute(lastPartial);}
-                    else status.setText("Ready Jack. Mic தட்டி பேசுங்க.");
+                        heard.setText("Heard / கேட்டது: "+lastPartial);execute(lastPartial);}
+                    else status.setText("Ready Jack. Tap mic / Mic தட்டி பேசுங்க.");
                     return;}
                 String best=m.get(0);
                 for(String alt:m)if(Commands.isClearCommand(alt)){best=alt;break;}
-                heard.setText("கேட்டது: "+best); execute(best);}
+                heard.setText("Heard / கேட்டது: "+best); execute(best);}
             public void onPartialResults(Bundle r){
                 ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if(m==null||m.isEmpty())return;
                 String p=m.get(0);
                 for(String alt:m)if(Commands.isClearCommand(alt)){p=alt;break;}
-                heard.setText("கேட்டது: "+p);
+                heard.setText("Heard / கேட்டது: "+p);
                 if(p.equals(lastPartial))return; lastPartial=p;
                 // New words arrived: reset the 2.5s quiet timer so the
                 // full sentence is heard before acting. If the growing
@@ -301,7 +311,8 @@ public class MainActivity extends Activity {
         });}
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ta-IN");
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,listenLang);
+        i.putExtra("android.speech.extra.ADDITIONAL_LANGUAGES",new String[]{"ta-IN","en-IN"});
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
         // Silence windows: full command (name + message) gets time, but
@@ -310,7 +321,7 @@ public class MainActivity extends Activity {
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,4000);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,5000);
         sessionActive=true; listening=true; setState(1);
-        status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
+        status.setText("🟢 Listening / கேக்குறேன் Jack, speak / பேசுங்க...");
         if(listenTimeout!=null)handler.removeCallbacks(listenTimeout);
         listenTimeout=()->{if(listening&&!executed){ // never stuck green
             if(lastPartial!=null&&!lastPartial.isEmpty()
@@ -325,12 +336,13 @@ public class MainActivity extends Activity {
     }
     void stopListen(){finishListening();
         if(rec!=null)rec.cancel();
-        status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
+        status.setText("Ready Jack. Tap mic / Mic தட்டி பேசுங்க.");}
     // ---- Execute ----
     void execute(String raw){
         if(executed)return; executed=true;
         finishListening();
         if(pendingChoices!=null){pickPending(raw);setState(0);return;}
+        lastEnglish=Commands.isEnglish(raw);
         String route=Commands.route(raw); String n=Commands.normalize(raw);
         action.setText("செய்தது: route="+route);
         try{
@@ -352,8 +364,8 @@ public class MainActivity extends Activity {
             case "reminder": alarm(raw,true);break;
             case "call": call(raw);break;
             case "battery": battery();break;
-            case "time": say("இப்போ நேரம் "+new SimpleDateFormat("h:mm a",Locale.ENGLISH).format(new Date())+" Jack");break;
-            case "date": say("இன்னைக்கு "+new SimpleDateFormat("EEEE, d MMMM yyyy",Locale.ENGLISH).format(new Date())+" Jack");break;
+            case "time": sayBi("இப்போ நேரம் "+new SimpleDateFormat("h:mm a",Locale.ENGLISH).format(new Date())+" Jack","Time is "+new SimpleDateFormat("h:mm a",Locale.ENGLISH).format(new Date())+" Jack");break;
+            case "date": sayBi("இன்னைக்கு "+new SimpleDateFormat("EEEE, d MMMM yyyy",Locale.ENGLISH).format(new Date())+" Jack","Today is "+new SimpleDateFormat("EEEE, d MMMM yyyy",Locale.ENGLISH).format(new Date())+" Jack");break;
             case "bag": {double m=Commands.firstNumber(raw); if(m<0){say("எத்தனை m2 Jack?");break;}
                 double kg=m*5,bags=Math.ceil(kg/25); say((int)m+" m2-க்கு "+(int)kg+" kg, "+(int)bags+" bag வேணும் Jack");break;}
             case "quotation": {double[] v=Commands.numbers(raw); if(v.length<2){say("m2-ம் rate-ம் சொல்லுங்க Jack");break;}
@@ -370,8 +382,8 @@ public class MainActivity extends Activity {
             case "memory_save": memorySave(raw);break;
             case "memory_list": memoryList();break;
             case "memory_delete": memoryDelete();break;
-            case "help": say("App open, WhatsApp chat, call, torch, alarm, battery, bag கணக்கு, weather, dollar rate, Wikipedia, morning brief, ஞாபகம் வச்சுக்கோ எல்லாம் பண்ணுவேன் Jack");break;
-            default: if(!genericApp(raw))say("புரியல Jack, மறுபடி சொல்லுங்க");break;
+            case "help": sayBi("App open, WhatsApp chat, call, torch, alarm, battery, bag கணக்கு, weather, dollar rate, Wikipedia, morning brief, ஞாபகம் வச்சுக்கோ எல்லாம் பண்ணுவேன் Jack","I can open apps, WhatsApp, call, torch, alarm, battery, weather and more Jack");break;
+            default: if(!genericApp(raw))sayBi("புரியல Jack, மறுபடி சொல்லுங்க","Sorry Jack, please say again");break;
         }}catch(Exception e){action.setText("செய்தது: error "+e.getMessage());say("முடியல Jack");}
         setState(0);
     }
@@ -379,7 +391,7 @@ public class MainActivity extends Activity {
         Intent i=getPackageManager().getLaunchIntentForPackage(pkg);
         if(i!=null){i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
         else startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(web)));
-        say(msg);}
+        sayBi(msg,msg.replace("திறக்குறேன் Jack","opening Jack"));}
     // ranked contacts: each [displayName, normalizedNumber, score]
     List<String[]> findContacts(String name){
         List<String[]> out=new ArrayList<>();
@@ -522,7 +534,7 @@ public class MainActivity extends Activity {
             for(String id:cm.getCameraIdList()){
                 Boolean f=cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
                 if(f!=null&&f){cm.setTorchMode(id,on);break;}}
-            say(on?"Torch on Jack":"Torch off Jack");}
+            sayBi(on?"Torch on Jack":"Torch off Jack",on?"Torch on Jack":"Torch off Jack");}
         catch(Exception e){say("Torch முடியல Jack");}}
     void volume(String n){AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
         int max=am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),cur=am.getStreamVolume(AudioManager.STREAM_MUSIC);
@@ -546,7 +558,7 @@ public class MainActivity extends Activity {
         catch(Exception e){say("Alarm app இல்ல Jack");}}
     void battery(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         int lvl=i!=null?i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1):-1;
-        say("Battery "+lvl+"% Jack");}
+        sayBi("Battery "+lvl+" சதவீதம் Jack","Battery is "+lvl+" percent Jack");}
     void calc(String raw,String n){double[] v=Commands.numbers(raw);if(v.length<2){say("ரெண்டு number சொல்லுங்க Jack");return;}
         double r; if(n.contains("minus"))r=v[0]-v[1];else if(n.contains("perukku")||n.contains("x"))r=v[0]*v[1];
         else if(n.contains("vagu"))r=v[1]==0?0:v[0]/v[1];else r=v[0]+v[1];
