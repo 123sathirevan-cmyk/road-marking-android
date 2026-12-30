@@ -16,7 +16,7 @@ public class Commands {
         {"ரேவதி","revathi"},{"கீர்த்தி","keerthi"},{"ஹனிஷா","hanisha"},{"தேஷிவன்","theshivan"},
         {"வால்யூம்","volume"},{"ஃபுல்","full"},{"ரிமைண்டர்","reminder"},{"நோட்","note"},{"கேப்ஷன்","caption"},
         {"பேக்","bag"},{"எவ்ளோ","evlo"},{"எவ்வளவு","evlo"},{"சொல்லு","sollu"},{"திற","open"},
-        {"போடு","podu"},{"பாட்டு","song"},{"தேடு","search"},{"இன்னைக்கு","today"},{"தேதி","date"}
+        {"போடு","podu"},{"ரோடு மார்க்கிங்","road marking"},{"ரோடு","road"},{"மார்க்கிங்","marking"},{"போட்டோ","photo"},{"கேலரி","gallery"},{"திருவள்ளூர்","thiruvallur"},{"அக்கா","akka"},{"அக்காவுக்கு","akka ku"},{"தம்பி","thambi"},{"சார்","sir"},{"மேடம்","madam"},{"திறந்து","open"},{"ஆக்டிவேட்","open"},{"activate","open"},{"பாட்டு","song"},{"தேடு","search"},{"இன்னைக்கு","today"},{"தேதி","date"}
     };
     public static String normalize(String s){
         if(s==null)return "";
@@ -74,6 +74,7 @@ public class Commands {
         String[] t=n.split(" ");
         List<String> toks=new ArrayList<>();
         for(String x:t)if(!x.isEmpty()&&!x.equals("la"))toks.add(x);
+        if(toks.size()>2&&toks.get(toks.size()-1).equals("nu"))toks.remove(toks.size()-1);
         if(toks.size()<2)return null;
         int ku=toks.indexOf("ku");
         if(ku>0&&ku<toks.size()-1){
@@ -95,5 +96,118 @@ public class Commands {
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("(\\d+(\\.\\d+)?)").matcher(raw);
         while(m.find())out.add(Double.parseDouble(m.group(1)));
         double[] r=new double[out.size()];for(int i=0;i<r.length;i++)r[i]=out.get(i);return r;
+    }
+
+    // ---- v2: contact matching ----
+    static final String[] HONOR={"anna","akka","thambi","sir","madam","bro","brother","sister","ayya","amma","appa","uncle","aunty","ji"};
+    public static String stripHonor(String name){
+        String n=normalize(name); List<String> out=new ArrayList<>();
+        for(String t:n.split(" ")) { boolean h=false; for(String x:HONOR) if(t.equals(x))h=true;
+            if(!h&&!t.equals("ku")&&!t.isEmpty())out.add(t); }
+        return join(out,0,out.size());
+    }
+    // basic Tamil -> Latin transliteration for names not in REPL table
+    public static String translit(String s){
+        if(s==null)return "";
+        String[][] m={{"அ","a"},{"ஆ","aa"},{"இ","i"},{"ஈ","ee"},{"உ","u"},{"ஊ","oo"},{"எ","e"},{"ஏ","ae"},{"ஐ","ai"},{"ஒ","o"},{"ஓ","oo"},{"ஔ","au"},
+        {"க","ka"},{"ங","nga"},{"ச","sa"},{"ஞ","nya"},{"ட","ta"},{"ண","na"},{"த","tha"},{"ந","na"},{"ப","pa"},{"ம","ma"},{"ய","ya"},{"ர","ra"},{"ல","la"},{"வ","va"},{"ழ","zha"},{"ள","la"},{"ற","ra"},{"ன","na"},
+        {"ஜ","ja"},{"ஷ","sha"},{"ஸ","sa"},{"ஹ","ha"},{"க்ஷ","ksha"},
+        {"ா","aa"},{"ி","i"},{"ீ","ee"},{"ு","u"},{"ூ","oo"},{"ெ","e"},{"ே","ae"},{"ை","ai"},{"ொ","o"},{"ோ","oo"},{"ௌ","au"},{"்",""},{"ஃ",""}};
+        String out=s;
+        // longest first already roughly; apply vowel signs after consonants handling: simple replace works for skeleton
+        for(String[] r:m) out=out.replace(r[0],r[1]);
+        return out;
+    }
+    static String latin(String name){
+        String n=stripHonor(name);
+        n=translit(n);
+        return n.replaceAll("[^a-z0-9 ]"," ").replaceAll(" +"," ").trim();
+    }
+    static String skeleton(String s){ // consonants only, collapse doubles, unify variants
+        String x=latin(s).replace(" ","")
+          .replace("th","t").replace("dh","d").replace("bh","b").replace("ph","f")
+          .replace("zh","l").replace("sh","s").replace("ch","s").replace("ck","k")
+          .replaceAll("[aeiou]","").replaceAll("(.)\\1+","$1");
+        return x;
+    }
+    static int edit(String a,String b){
+        int[][] d=new int[a.length()+1][b.length()+1];
+        for(int i=0;i<=a.length();i++)d[i][0]=i;
+        for(int j=0;j<=b.length();j++)d[0][j]=j;
+        for(int i=1;i<=a.length();i++)for(int j=1;j<=b.length();j++)
+            d[i][j]=Math.min(Math.min(d[i-1][j]+1,d[i][j-1]+1),d[i-1][j-1]+(a.charAt(i-1)==b.charAt(j-1)?0:1));
+        return d[a.length()][b.length()];
+    }
+    // score 0..100 spoken name vs contact display name
+    public static int contactScore(String spoken,String contact){
+        String a=latin(spoken), b=latin(contact);
+        if(a.isEmpty()||b.isEmpty())return 0;
+        String as=a.replace(" ",""), bs=b.replace(" ","");
+        if(as.equals(bs))return 100;
+        // token match: all spoken tokens appear in contact tokens
+        String[] at=a.split(" "), bt=b.split(" ");
+        int tokHit=0; for(String t:at){for(String u:bt)if(t.equals(u))tokHit++;}
+        if(tokHit==at.length&&at.length>0)return 92;
+        if(bs.startsWith(as)||as.startsWith(bs))return 85;
+        if(bs.contains(as))return 78;
+        String ska=skeleton(spoken), skb=skeleton(contact);
+        if(!ska.isEmpty()&&ska.equals(skb))return 88;
+        if(!ska.isEmpty()&&(skb.startsWith(ska)||ska.startsWith(skb)))return 72;
+        int e=edit(as,bs);
+        if(e<=1&&as.length()>=4)return 75;
+        if(e<=2&&as.length()>=6)return 65;
+        int es=edit(ska,skb);
+        if(es<=1&&ska.length()>=3)return 68;
+        if(tokHit>0)return 55;
+        return 0;
+    }
+    public static String normalizeIndianNumber(String num){
+        if(num==null)return null;
+        String d=num.replaceAll("[^0-9]","");
+        if(d.startsWith("00"))d=d.substring(2);
+        if(d.length()==10)d="91"+d;
+        else if(d.length()==11&&d.startsWith("0"))d="91"+d.substring(1);
+        else if(d.length()==12&&d.startsWith("91")){/*ok*/}
+        else if(d.length()<10)return null;
+        return d;
+    }
+    // ---- v2: generic app launcher matching ----
+    public static String appQuery(String raw){
+        String n=normalize(raw);
+        String[] drop={"open","pannu","panni","activate","ultron","jarvis","milk","app","application","please","konjam","seekiram"};
+        List<String> out=new ArrayList<>();
+        for(String t:n.split(" ")){boolean d=false;for(String x:drop)if(t.equals(x))d=true;
+            if(!d&&!t.isEmpty())out.add(t);}
+        return join(out,0,out.size());
+    }
+    public static int appScore(String query,String label){
+        String q=latin(query), l=latin(label);
+        if(q.isEmpty()||l.isEmpty())return 0;
+        String qs=q.replace(" ",""), ls=l.replace(" ","");
+        if(qs.equals(ls))return 100;
+        // aliases: photo <-> photos/gallery, gallery <-> photos
+        if((qs.equals("photo")||qs.equals("photos"))&&ls.contains("photo"))return 95;
+        if((qs.equals("photo")||qs.equals("photos"))&&ls.contains("gallery"))return 88;
+        if(qs.equals("gallery")&&(ls.contains("photo")||ls.contains("gallery")))return 90;
+        String[] qt=q.split(" "), lt=l.split(" ");
+        int hit=0;for(String t:qt){for(String u:lt)if(t.equals(u))hit++;}
+        if(hit==qt.length&&qt.length>0)return 92;
+        if(ls.startsWith(qs))return 85;
+        if(ls.contains(qs))return 78;
+        String ska=skeleton(query),skb=skeleton(label);
+        if(!ska.isEmpty()&&ska.equals(skb))return 88;
+        if(!ska.isEmpty()&&skb.startsWith(ska))return 72;
+        int e=edit(qs,ls);
+        if(e<=1&&qs.length()>=4)return 75;
+        if(e<=2&&qs.length()>=7)return 65;
+        if(hit>0)return 55;
+        return 0;
+    }
+    // index of best label or -1 (threshold 65)
+    public static int bestApp(String raw,List<String> labels){
+        String q=appQuery(raw); int best=-1,bs=0;
+        for(int i=0;i<labels.size();i++){int sc=appScore(q,labels.get(i));
+            if(sc>bs){bs=sc;best=i;}}
+        return bs>=65?best:-1;
     }
 }

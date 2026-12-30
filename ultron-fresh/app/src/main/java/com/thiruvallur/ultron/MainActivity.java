@@ -7,10 +7,11 @@ import java.net.URLEncoder; import java.text.SimpleDateFormat; import java.util.
 
 public class MainActivity extends Activity {
     OrbView orb; LinesView lines; TextView status,heard,action,perm,voiceLine;
-    Button micBtn,bubbleBtn,voiceBtn,dlBtn;
+    Button micBtn,bubbleBtn,voiceBtn,dlBtn; TextView bubbleLine; boolean pendingBubble=false;
     SpeechRecognizer rec; TextToSpeech tts; boolean ttsReady=false,listening=false,executed=false;
     List<Voice> taVoices=new ArrayList<>(); int voiceIdx=0;
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
+    List<String[]> pendingChoices=null; String pendingMsg=""; List<String[]> appCache=null;
     Runnable partialExec;
 
     protected void onCreate(Bundle b){
@@ -30,6 +31,7 @@ public class MainActivity extends Activity {
         action=tv("செய்தது: —",16,0xFFA7F3D0,false); col.addView(action);
         perm=tv("",14,0xFF86EFAC,false); col.addView(perm);
         voiceLine=tv("குரல்: …",13,0xFF94A3B8,false); col.addView(voiceLine);
+        bubbleLine=tv("",15,0xFF67E8F9,false); col.addView(bubbleLine);
         micBtn=btn("🎤 பேசுங்க JACK"); micBtn.setOnClickListener(v->toggleListen()); col.addView(micBtn);
         bubbleBtn=btn("🔵 BUBBLE ON (மேல மிதக்கும்)"); bubbleBtn.setOnClickListener(v->bubbleOn()); col.addView(bubbleBtn);
         Button off=btn("BUBBLE OFF"); off.setOnClickListener(v->{stopService(new Intent(this,BubbleService.class));say("Bubble off Jack");}); col.addView(off);
@@ -59,10 +61,27 @@ public class MainActivity extends Activity {
     String ok(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED?"✓":"✗";}
     void bubbleOn(){
         if(!Settings.canDrawOverlays(this)){
-            say("மற்ற app மேல காட்டு permission ON பண்ணுங்க Jack");
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));
+            pendingBubble=true; updateBubbleLine();
+            say("மற்ற app மேல காட்டு permission ON பண்ணிட்டு திரும்ப வாங்க Jack, bubble தானா on ஆகும்");
+            try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}
+            catch(Exception e){startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));}
             return;}
-        startForegroundService(new Intent(this,BubbleService.class)); say("Bubble on Jack");}
+        startBubble();}
+    void startBubble(){
+        try{startForegroundService(new Intent(this,BubbleService.class));}
+        catch(Exception e){action.setText("செய்தது: bubble error "+e.getMessage());say("Bubble start முடியல Jack");return;}
+        say("Bubble on Jack, சின்ன வட்டம் மிதக்கும்");
+        handler.postDelayed(this::updateBubbleLine,800);}
+    void updateBubbleLine(){
+        boolean overlay=Settings.canDrawOverlays(this);
+        String err=getSharedPreferences("u",0).getString("bubbleError","");
+        bubbleLine.setText("Bubble: "+(BubbleService.running?"ON ✓":"OFF")
+            +"  |  மேல காட்டு permission: "+(overlay?"✓":"✗")
+            +(err!=null&&!err.isEmpty()?"  |  error: "+err:""));
+        if(err!=null&&!err.isEmpty()&&!BubbleService.running)
+            action.setText("செய்தது: bubble error "+err);}
+    protected void onResume(){super.onResume();updatePerm();updateBubbleLine();
+        if(pendingBubble&&Settings.canDrawOverlays(this)){pendingBubble=false;startBubble();}}
     // ---- TTS ----
     void initTts(){tts=new TextToSpeech(this,st->{
         if(st!=TextToSpeech.SUCCESS){voiceLine.setText("குரல்: TTS இல்ல");return;}
@@ -139,6 +158,7 @@ public class MainActivity extends Activity {
     void execute(String raw){
         if(executed)return; executed=true;
         if(partialExec!=null)handler.removeCallbacks(partialExec);
+        if(pendingChoices!=null){pickPending(raw);setState(0);return;}
         String route=Commands.route(raw); String n=Commands.normalize(raw);
         action.setText("செய்தது: route="+route);
         try{
@@ -171,8 +191,8 @@ public class MainActivity extends Activity {
             case "note": note(raw,n);break;
             case "search": search(raw,false);break;
             case "youtube_search": search(raw,true);break;
-            case "help": say("App open, call, WhatsApp message, torch, volume, selfie, alarm, battery, bag கணக்கு, caption எல்லாம் பண்ணுவேன் Jack");break;
-            default: say("புரியல Jack, மறுபடி சொல்லுங்க");break;
+            case "help": say("Phone-ல இருக்குற எந்த app-ம் open பண்ணுவேன், பேர் சொன்னா WhatsApp chat, call, torch, alarm, battery, bag கணக்கு எல்லாம் பண்ணுவேன் Jack");break;
+            default: if(!genericApp(raw))say("புரியல Jack, மறுபடி சொல்லுங்க");break;
         }}catch(Exception e){action.setText("செய்தது: error "+e.getMessage());say("முடியல Jack");}
         setState(0);
     }
@@ -181,38 +201,119 @@ public class MainActivity extends Activity {
         if(i!=null){i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
         else startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(web)));
         say(msg);}
+    // ranked contacts: each [displayName, normalizedNumber, score]
+    List<String[]> findContacts(String name){
+        List<String[]> out=new ArrayList<>();
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)return out;
+        Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null);
+        if(c==null)return out;
+        Map<String,String[]> byNum=new HashMap<>();
+        while(c.moveToNext()){
+            String dn=c.getString(0),num=Commands.normalizeIndianNumber(c.getString(1));
+            if(dn==null||num==null)continue;
+            int score=Commands.contactScore(name,dn);
+            if(score<55)continue;
+            String[] cur=byNum.get(num);
+            if(cur==null||score>Integer.parseInt(cur[2]))
+                byNum.put(num,new String[]{dn,num,String.valueOf(score)});
+        }
+        c.close(); out.addAll(byNum.values());
+        Collections.sort(out,(a,b)->Integer.parseInt(b[2])-Integer.parseInt(a[2]));
+        return out;
+    }
+    String findContact(String name){
+        List<String[]> l=findContacts(name);
+        return l.isEmpty()?null:l.get(0)[1];
+    }
+    void openWhatsChat(String[] contact,String msg){
+        String url="https://wa.me/"+contact[1];
+        if(msg!=null&&!msg.trim().isEmpty())url+="?text="+URLEncoder.encode(msg);
+        Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(url));
+        i.setPackage("com.whatsapp");
+        try{startActivity(i);}
+        catch(Exception e){startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+        action.setText("செய்தது: WhatsApp chat "+contact[0]);
+        say(contact[0]+" chat திறந்துட்டேன் Jack, message ready, Send தட்டுங்க");
+    }
     void whatsapp(String raw){
         String[] pm=Commands.parseMessage(raw);
-        if(pm!=null){
-            String num=findContact(pm[0]);
-            if(num!=null){
-                String url="https://wa.me/"+num.replaceAll("[^0-9]","")+"?text="+URLEncoder.encode(pm[1]);
-                startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
-                say(pm[0]+"-க்கு message ready Jack, Send தட்டுங்க");return;}
-            Intent s=new Intent(Intent.ACTION_SEND);s.setType("text/plain");
-            s.setPackage("com.whatsapp");s.putExtra(Intent.EXTRA_TEXT,pm[1]);
-            try{startActivity(s);say("யாருக்குனு select பண்ணி Send தட்டுங்க Jack");return;}
+        if(pm!=null&&!pm[0].trim().isEmpty()){
+            if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
+                requestPerms();say("Contact permission Allow குடுங்க Jack");return;}
+            List<String[]> cands=findContacts(pm[0]);
+            if(!cands.isEmpty()){
+                int top=Integer.parseInt(cands.get(0)[2]);
+                boolean clear=cands.size()==1||top>=92&&Integer.parseInt(cands.get(1)[2])<top;
+                if(clear){openWhatsChat(cands.get(0),pm[1]);return;}
+                // multiple close matches -> ask, next utterance picks
+                pendingChoices=new ArrayList<>(cands.subList(0,Math.min(4,cands.size())));
+                pendingMsg=pm[1];
+                StringBuilder sb=new StringBuilder("எந்த "+pm[0]+" Jack? ");
+                for(int i=0;i<pendingChoices.size();i++)
+                    sb.append(i+1).append(" ").append(pendingChoices.get(i)[0]).append(". ");
+                sb.append("Number சொல்லுங்க");
+                say(sb.toString());
+                handler.postDelayed(this::startListen,4200);
+                return;
+            }
+            // no contact found
+            Intent sh=new Intent(Intent.ACTION_SEND);sh.setType("text/plain");
+            sh.setPackage("com.whatsapp");sh.putExtra(Intent.EXTRA_TEXT,pm[1]);
+            try{startActivity(sh);say(pm[0]+" contact-ல இல்ல Jack, யாருக்குனு select பண்ணி Send தட்டுங்க");return;}
             catch(Exception ignored){}
         }
         openApp("com.whatsapp","https://wa.me","WhatsApp திறக்குறேன் Jack");}
-    String findContact(String name){
-        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)return null;
-        String want=name.replace(" ","");
-        Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null);
-        if(c==null)return null; String best=null;int bestScore=0;
-        while(c.moveToNext()){
-            String dn=c.getString(0),num=c.getString(1); if(dn==null||num==null)continue;
-            String cand=dn.toLowerCase(Locale.ROOT).replaceAll("[^a-z]","");
-            int score=0;
-            if(cand.equals(want))score=100; else if(cand.startsWith(want))score=80;
-            else if(cand.contains(want))score=60; else if(want.length()>3&&cand.contains(want.substring(0,4)))score=30;
-            if(score>bestScore){bestScore=score;best=num;}}
-        c.close(); return bestScore>=30?best:null;}
+    void pickPending(String raw){
+        List<String[]> choices=pendingChoices; String msg=pendingMsg;
+        pendingChoices=null; pendingMsg="";
+        String n=Commands.normalize(raw);
+        int idx=-1;
+        String[] numWords={"1","2","3","4","one","two","three","four","onnu","rendu","moonu","naalu",
+            "ஒண்ணு","ரெண்டு","மூணு","நாலு","முதல்","first"};
+        for(int i=0;i<numWords.length;i++)if(n.contains(numWords[i])){idx=(i%4);if(numWords[i].equals("முதல்")||numWords[i].equals("first"))idx=0;break;}
+        if(idx<0){int bs=0;for(int i=0;i<choices.size();i++){
+            int sc=Commands.contactScore(raw,choices.get(i)[0]);
+            if(sc>bs){bs=sc;idx=i;}} if(bs<55)idx=-1;}
+        if(idx<0||idx>=choices.size()){say("புரியல Jack, மறுபடி பேர் சொல்லி WhatsApp message சொல்லுங்க");return;}
+        openWhatsChat(choices.get(idx),msg);
+    }
+    // ---- generic installed-app launcher ----
+    List<String[]> launcherApps(){
+        if(appCache!=null)return appCache;
+        appCache=new ArrayList<>();
+        Intent q=new Intent(Intent.ACTION_MAIN);q.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<android.content.pm.ResolveInfo> list=getPackageManager().queryIntentActivities(q,0);
+        Set<String> seen=new HashSet<>();
+        for(android.content.pm.ResolveInfo ri:list){
+            String pkg=ri.activityInfo.packageName;
+            if(pkg.equals(getPackageName())||!seen.add(pkg))continue;
+            String label=String.valueOf(ri.loadLabel(getPackageManager()));
+            appCache.add(new String[]{label,pkg});
+        }
+        return appCache;
+    }
+    boolean genericApp(String raw){
+        String query=Commands.appQuery(raw);
+        if(query.isEmpty())return false;
+        List<String[]> apps=launcherApps();
+        List<String> labels=new ArrayList<>();
+        for(String[] a:apps)labels.add(a[0]);
+        int idx=Commands.bestApp(raw,labels);
+        if(idx<0)return false;
+        String[] app=apps.get(idx);
+        Intent i=getPackageManager().getLaunchIntentForPackage(app[1]);
+        if(i==null)return false;
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
+        action.setText("செய்தது: app "+app[0]);
+        say(app[0]+" திறக்குறேன் Jack");
+        return true;
+    }
     void call(String raw){
         String digits=raw.replaceAll("[^0-9]","");
         String num=digits.length()>=10?digits:null;
-        if(num==null){String n=Commands.normalize(raw).replace("call","").replace("pannu","").trim();
+        if(num==null){String n=Commands.normalize(raw).replace("call","").replace("pannu","").replace("ku","").trim();
             num=findContact(n);}
         if(num==null){say("அந்த பேர் contact-ல இல்ல Jack");return;}
         if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}
