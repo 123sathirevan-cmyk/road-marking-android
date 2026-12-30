@@ -10,7 +10,7 @@ public class Commands {
         {"செட்டிங்ஸ்","settings"},{"மேப்ஸ்","maps"},{"ஜிமெயில்","gmail"},{"டிரைவ்","drive"},
         {"பிளே ஸ்டோர்","playstore"},{"டார்ச்","torch"},{"செல்ஃபி","selfie"},{"அலாரம்","alarm"},
         {"மெசேஜ்","message"},{"மெசேஜ்","message"},{"ஓபன்","open"},{"பண்ணு","pannu"},{"பண்ணி","panni"},
-        {"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"அல்ட்ரான்","ultron"},
+        {"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"ஜாக்கு","jack"},{"ஜாக்","jack"},{"அல்ட்ரான்","ultron"},
         {"ஜார்விஸ்","jarvis"},{"கால்","call"},{"பேட்டரி","battery"},{"நேரம்","time"},{"மணி","mani"},
         {"நாளைக்கு","naalaikku"},{"அண்ணாக்கு","anna ku"},{"அண்ணா","anna"},{"சந்தானம்","santhanam"},
         {"ரேவதி","revathi"},{"கீர்த்தி","keerthi"},{"ஹனிஷா","hanisha"},{"தேஷிவன்","theshivan"},
@@ -66,7 +66,7 @@ public class Commands {
     }
     // returns [name, message] or null
     public static String[] parseMessage(String raw){
-        String n=normalize(raw);
+        String n=stripWake(raw); // leading "Jack" wake word only; contact named Jack later stays
         n=n.replace("whatsapp"," ").replace("message"," ").replace("open"," ")
            .replace("pannu"," ").replace("panni"," ").replace("ultron"," ").replace("jarvis"," ")
            .replaceAll(" +"," ").trim();
@@ -86,19 +86,21 @@ public class Commands {
         if(toks.size()>2&&toks.get(1).equals("anna"))nameEnd=2;
         return new String[]{join(toks,0,nameEnd),join(toks,nameEnd,toks.size())};
     }
-    // ---- v3: wake word + call by name ----
-    static final String[] WAKE={"ultron","அல்ட்ரான்","jarvis","ஜார்விஸ்","milk","மில்க்"};
+    // ---- v5: wake word is "Jack" only (Ultron/Milk/Jarvis removed) ----
+    // Word-boundary + leading position only: "Jack" / "ஜாக்" / "Jack call Vijay"
+    // wake; "Jack" inside command text ("call Jack", "message Jack hi",
+    // own reply "சொல்லு Jack செல்லம்") must NOT false-trigger.
+    static final String[] WAKE={"jack"};
     public static boolean containsWake(String raw){
         String n=normalize(raw);
-        for(String w:WAKE) if((" "+n+" ").contains(" "+normalize(w)+" "))return true;
-        return false;
+        return n.equals("jack")||n.startsWith("jack ");
     }
-    // command spoken together with wake word, or "" if wake only
+    // command spoken together with wake word, or "" if wake only.
+    // Non-leading "jack" is left untouched (it may be a contact name).
     public static String stripWake(String raw){
         String n=normalize(raw);
-        for(String w:WAKE){String wn=normalize(w);
-            if(n.equals(wn))return "";
-            if(n.startsWith(wn+" "))return n.substring(wn.length()).trim();}
+        if(n.equals("jack"))return "";
+        if(n.startsWith("jack "))return n.substring(5).trim();
         return n;
     }
     // returns contact name to call, or null. "call Santhanam anna" / "சந்தானம் அண்ணாக்கு கால் பண்ணு" / "call Milk"
@@ -202,7 +204,7 @@ public class Commands {
     }
     // ---- v2: generic app launcher matching ----
     public static String appQuery(String raw){
-        String n=normalize(raw);
+        String n=stripWake(raw);
         String[] drop={"open","pannu","panni","activate","ultron","jarvis","milk","app","application","please","konjam","seekiram"};
         List<String> out=new ArrayList<>();
         for(String t:n.split(" ")){boolean d=false;for(String x:drop)if(t.equals(x))d=true;
@@ -231,6 +233,28 @@ public class Commands {
         if(e<=2&&qs.length()>=7)return 65;
         if(hit>0)return 55;
         return 0;
+    }
+    // ---- v5: female Tamil voice preference (soft/melting) ----
+    // Google Android TTS names don't reliably encode gender; heuristic:
+    // explicit female/woman hints win, ta-in-x-tac preferred, tad (Jack's
+    // current voice) deprioritised, explicit male hints last.
+    public static int voiceScore(String name){
+        if(name==null)return 0;
+        String n=name.toLowerCase(Locale.ROOT);
+        int s=0;
+        if(n.contains("female")||n.contains("woman")||n.contains("girl")||n.contains("lady")
+            ||n.contains("pallavi")||n.contains("malar")||n.contains("meena")
+            ||n.contains("kavitha")||n.contains("ananya")||n.contains("priya"))s+=100;
+        else if(n.contains("male")||n.contains("man")||n.contains("boy")
+            ||n.contains("valluvar")||n.contains("arun")||n.contains("kumar"))s-=100;
+        if(n.contains("-x-tac-")||n.endsWith("-x-tac"))s+=80;
+        else if(n.contains("-x-tae-")||n.endsWith("-x-tae"))s+=60;
+        else if(n.contains("-x-taa-")||n.endsWith("-x-taa"))s+=50;
+        else if(n.contains("-x-tad-")||n.endsWith("-x-tad"))s-=40;
+        else if(n.contains("-x-taf-")||n.endsWith("-x-taf"))s-=30;
+        else if(n.contains("-x-tab-")||n.endsWith("-x-tab"))s-=20;
+        if(n.contains("-local"))s+=10; // offline, no network delay
+        return s;
     }
     // index of best label or -1 (threshold 65)
     public static int bestApp(String raw,List<String> labels){

@@ -3,7 +3,7 @@ import android.app.*; import android.content.*; import android.content.pm.Servic
 import android.graphics.PixelFormat; import android.media.AudioManager; import android.os.*; import android.provider.Settings;
 import android.speech.*; import android.speech.tts.*; import android.view.*; import android.widget.Toast;
 import java.util.*;
-// Bubble + wake word. Wake flow: hear "Ultron" -> speak "சொல்லு Jack செல்லம்" ->
+// Bubble + wake word. Wake flow: hear "Jack" (leading word only) -> speak "சொல்லு Jack செல்லம்" ->
 // open MainActivity listening once (same stable command path) -> back to wake listening.
 // No continuous command loop here; that caused regressions in the old app.
 public class BubbleService extends Service {
@@ -31,7 +31,7 @@ public class BubbleService extends Service {
             PendingIntent pi=PendingIntent.getActivity(this,0,open,
                 PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Notification n=new Notification.Builder(this,"ultron").setContentTitle("Ultron ready")
-                .setContentText("Ultron-னு கூப்பிடுங்க Jack, அல்லது bubble tap பண்ணுங்க")
+                .setContentText("Jack-னு கூப்பிடுங்க, அல்லது bubble tap பண்ணுங்க")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(pi).build();
             if(Build.VERSION.SDK_INT>=34)
                 startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -92,10 +92,16 @@ public class BubbleService extends Service {
         tts=new TextToSpeech(this,st->{
             if(st!=TextToSpeech.SUCCESS)return;
             ttsReady=true;tts.setLanguage(new Locale("ta","IN"));
-            tts.setPitch(1.05f);tts.setSpeechRate(0.95f);
+            tts.setPitch(1.15f);tts.setSpeechRate(0.92f); // soft female tone
             String saved=getSharedPreferences("u",0).getString("voice","");
-            if(tts.getVoices()!=null)for(Voice v:tts.getVoices())
-                if(v.getName().equals(saved))tts.setVoice(v);
+            Voice best=null; int bestScore=Integer.MIN_VALUE;
+            if(tts.getVoices()!=null)for(Voice v:tts.getVoices()){
+                if(!v.getLocale().getLanguage().equals("ta"))continue;
+                if(v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))continue;
+                if(v.getName().equals(saved)&&Commands.voiceScore(saved)>=0){best=v;break;}
+                int sc=Commands.voiceScore(v.getName())+v.getQuality()/20;
+                if(sc>bestScore){bestScore=sc;best=v;}}
+            if(best!=null)tts.setVoice(best);
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                 public void onStart(String id){}
                 public void onDone(String id){if(waking){waking=false;openListen(null);}}
@@ -197,7 +203,7 @@ public class BubbleService extends Service {
         String rest=Commands.stripWake(heard);
         stopWake();
         if(!rest.isEmpty()&&!Commands.route(rest).equals("unknown")){
-            openListen(rest); // "Ultron call Santhanam anna" together
+            openListen(rest); // "Jack call Santhanam anna" together
             return true;
         }
         waking=true;

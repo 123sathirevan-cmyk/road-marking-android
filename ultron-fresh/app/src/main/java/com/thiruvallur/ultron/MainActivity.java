@@ -52,10 +52,10 @@ public class MainActivity extends Activity {
             handler.postDelayed(()->{executed=false;execute(cmd);},500);return;}
         if(i.getBooleanExtra("listen",false))handler.postDelayed(this::startListen,500);}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
-    void updateWakeBtn(){if(wakeBtn!=null)wakeBtn.setText("👂 WAKE WORD (ULTRON): "+(wakeOn()?"ON":"OFF"));}
+    void updateWakeBtn(){if(wakeBtn!=null)wakeBtn.setText("👂 WAKE WORD (JACK): "+(wakeOn()?"ON":"OFF"));}
     void toggleWake(){boolean on=!wakeOn();
         getSharedPreferences("u",0).edit().putBoolean("wakeOn",on).apply();updateWakeBtn();
-        say(on?"Wake word on Jack, Ultron-னு கூப்பிடுங்க":"Wake word off Jack");
+        say(on?"Wake word on, Jack-னு கூப்பிட்டா வரும்":"Wake word off Jack");
         if(BubbleService.running){Intent i=new Intent(this,BubbleService.class);
             i.setAction(on?"WAKE_ON":"WAKE_OFF");
             try{startForegroundService(i);}catch(Exception ignored){}}}
@@ -101,13 +101,23 @@ public class MainActivity extends Activity {
     // ---- TTS ----
     void initTts(){tts=new TextToSpeech(this,st->{
         if(st!=TextToSpeech.SUCCESS){voiceLine.setText("குரல்: TTS இல்ல");return;}
-        ttsReady=true; tts.setLanguage(new Locale("ta","IN")); tts.setPitch(1.05f); tts.setSpeechRate(0.95f);
+        ttsReady=true; tts.setLanguage(new Locale("ta","IN"));
+        tts.setPitch(1.15f); tts.setSpeechRate(0.92f); // soft/melting female tone
         taVoices.clear();
         if(tts.getVoices()!=null)for(Voice v:tts.getVoices()){
             String lang=v.getLocale().getLanguage();
             if(lang.equals("ta")&&!v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))taVoices.add(v);}
+        // Female Tamil voices first; voice-change button cycles in this order.
+        Collections.sort(taVoices,(a,b)->Integer.compare(
+            Commands.voiceScore(b.getName())+b.getQuality()/20,
+            Commands.voiceScore(a.getName())+a.getQuality()/20));
         String saved=getSharedPreferences("u",0).getString("voice","");
-        for(int i=0;i<taVoices.size();i++)if(taVoices.get(i).getName().equals(saved))voiceIdx=i;
+        voiceIdx=0;
+        for(int i=0;i<taVoices.size();i++)if(taVoices.get(i).getName().equals(saved)){
+            // migrate: old saved male-ish voice -> best female if one exists
+            if(Commands.voiceScore(saved)>=0||taVoices.isEmpty()
+                ||Commands.voiceScore(taVoices.get(0).getName())<=0)voiceIdx=i;
+            break;}
         applyVoice(false);
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
             public void onStart(String id){runOnUiThread(()->setState(2));}
@@ -119,9 +129,9 @@ public class MainActivity extends Activity {
         dlBtn.setVisibility(View.GONE);
         Voice v=taVoices.get(voiceIdx%taVoices.size());
         if(tts.setVoice(v)==TextToSpeech.SUCCESS){
-            voiceLine.setText("குரல்: Tamil ✓ "+v.getName());
+            voiceLine.setText("குரல்: Tamil "+(Commands.voiceScore(v.getName())>0?"♀ ":"")+"✓ "+v.getName());
             getSharedPreferences("u",0).edit().putString("voice",v.getName()).apply();}
-        if(sample)say("வணக்கம் Jack செல்லம், இந்த குரல் நல்லா இருக்கா?");}
+        if(sample)say("சொல்லு Jack செல்லம், இந்த குரல் நல்லா இருக்கா?");}
     void cycleVoice(){if(taVoices.isEmpty()){say("Tamil குரல் இல்ல Jack");return;}
         voiceIdx=(voiceIdx+1)%taVoices.size();applyVoice(true);}
     void muteBeep(){try{AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
