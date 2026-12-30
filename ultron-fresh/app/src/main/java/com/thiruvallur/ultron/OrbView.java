@@ -7,7 +7,12 @@ public class OrbView extends View {
     public OrbView(Context c){super(c);}
     public void setState(int s){state=s;invalidate();}
     protected void onDraw(Canvas cv){
-        int w=getWidth(),h=getHeight(); float cx=w/2f,cy=h/2f,r=Math.min(w,h)/2f-6;
+        int w=getWidth(),h=getHeight(); float cx=w/2f,cy=h/2f,r=Math.min(w,h)/2f-4;
+        // Round orb only: dark filled circle, transparent outside (no square box)
+        p.setStyle(Paint.Style.FILL); p.setColor(0xE604121E); p.setAlpha(235);
+        cv.drawCircle(cx,cy,r,p);
+        p.setStyle(Paint.Style.STROKE); p.setColor(0xFF164E63); p.setAlpha(255); p.setStrokeWidth(2);
+        cv.drawCircle(cx,cy,r-1,p);
         rot+= state==0?0.4f:1.6f;
         int col = state==1?0xFF34F5C5:0xFF22D3EE;
         p.setStyle(Paint.Style.STROKE);

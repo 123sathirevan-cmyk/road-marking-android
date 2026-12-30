@@ -42,7 +42,30 @@ public class BubbleService extends Service {
     }
     public void onActivityBackground(){
         activityForeground=false; activityListening=false;
-        handler.post(()->{if(running&&wakeOn()){status("Wake: starting…");scheduleWake(600);}});
+        handler.post(()->{if(running&&wakeOn()){
+            // Clear any stuck flags from foreground session, retry VAD fresh
+            waking=false; sessionActive=false; checkingSpeech=false; vadFallback=false;
+            stopVadCapture();
+            status("Wake: starting…");scheduleWake(400);startWatchdog();}});
+    }
+    // Watchdog: if wake should be listening but nothing is running (paused
+    // flag stuck, VAD thread died, recognizer session never called back),
+    // restart it. Runs while bubble ON.
+    private Runnable watchdog; private long sessionStartMs=0;
+    void startWatchdog(){
+        if(watchdog!=null)handler.removeCallbacks(watchdog);
+        watchdog=new Runnable(){public void run(){
+            if(!running)return;
+            if(wakeOn()&&!activityForeground&&!activityListening&&!waking){
+                if(sessionActive&&System.currentTimeMillis()-sessionStartMs>20000){
+                    sessionActive=false;checkingSpeech=false;
+                    if(rec!=null){try{rec.cancel();}catch(Exception ignored){}}
+                    status("Wake: session timeout, restart…");}
+                if(!vadRunning&&!sessionActive)startWake();
+            }
+            handler.postDelayed(this,4000);
+        }};
+        handler.postDelayed(watchdog,4000);
     }
 
     public void onCreate(){
@@ -62,8 +85,8 @@ public class BubbleService extends Service {
             else startForeground(1,n);
             if(!Settings.canDrawOverlays(this)){saveError("Overlay permission illa");stopSelf();return;}
             wm=(WindowManager)getSystemService(WINDOW_SERVICE);
-            orb=new OrbView(this); orb.setBackgroundColor(0xCC04121E);
-            int size=(int)(72*getResources().getDisplayMetrics().density);
+            orb=new OrbView(this); orb.setBackgroundColor(0x00000000); // transparent: round orb, no square box
+            int size=(int)(60*getResources().getDisplayMetrics().density);
             lp=new WindowManager.LayoutParams(size,size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -92,7 +115,7 @@ public class BubbleService extends Service {
             running=true; instance=this; saveError("");
             audio=(AudioManager)getSystemService(AUDIO_SERVICE);
             initTts();
-            scheduleWake(1200);
+            scheduleWake(1200); startWatchdog();
         }catch(Exception e){saveError(e.getClass().getSimpleName()+": "+e.getMessage());running=false;stopSelf();}
     }
     public int onStartCommand(Intent i,int flags,int startId){
@@ -121,12 +144,13 @@ public class BubbleService extends Service {
             String saved=getSharedPreferences("u",0).getString("voice","");
             Voice best=null; int bestScore=Integer.MIN_VALUE;
             if(tts.getVoices()!=null)for(Voice v:tts.getVoices()){
-                if(!v.getLocale().getLanguage().equals("ta"))continue;
+                String lg=v.getLocale().getLanguage();
+                if(!lg.equals("ta")&&!(lg.equals("en")&&"IN".equals(v.getLocale().getCountry())))continue;
                 if(v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))continue;
                 if(v.getName().equals(saved)){best=v;break;} // picker choice, used everywhere
                 int sc=Commands.voiceScore(v.getName())+v.getQuality()/20;
                 if(sc>bestScore){bestScore=sc;best=v;}}
-            if(best!=null)tts.setVoice(best);
+            if(best!=null){tts.setVoice(best);tts.setLanguage(best.getLocale());}
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                 public void onStart(String id){}
                 public void onDone(String id){if(waking){waking=false;openListen(null);}}
@@ -191,6 +215,7 @@ public class BubbleService extends Service {
                         break; // thread ends; recognizer check takes mic
                     }}else loud=0;
                 }
+                vadRunning=false; // thread ended (error/trigger): allow restart
             },"ultron-vad");
             vadThread.setDaemon(true); vadThread.start();
             return true;
@@ -298,7 +323,7 @@ public class BubbleService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?4000:6000);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?3000:4000);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,checkingSpeech?5000:8000);
-            sessionActive=true;
+            sessionActive=true; sessionStartMs=System.currentTimeMillis();
             if(orb!=null)orb.setState(1);
             muteBeep();
             rec.startListening(i);
