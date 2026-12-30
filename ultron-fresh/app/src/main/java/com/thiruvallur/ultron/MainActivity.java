@@ -12,7 +12,7 @@ public class MainActivity extends Activity {
     List<Voice> taVoices=new ArrayList<>(); int voiceIdx=0;
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
     List<String[]> pendingChoices=null; String pendingMsg=""; String pendingKind="whatsapp"; List<String[]> appCache=null;
-    Runnable partialExec;
+    Runnable partialExec; boolean listenerSet=false,sessionActive=false,beepMuted=false; int listenRetry=0;
 
     protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -121,32 +121,50 @@ public class MainActivity extends Activity {
         if(tts.setVoice(v)==TextToSpeech.SUCCESS){
             voiceLine.setText("குரல்: Tamil ✓ "+v.getName());
             getSharedPreferences("u",0).edit().putString("voice",v.getName()).apply();}
-        if(sample)say("வணக்கம் Jack, இந்த குரல் நல்லா இருக்கா?");}
+        if(sample)say("வணக்கம் Jack செல்லம், இந்த குரல் நல்லா இருக்கா?");}
     void cycleVoice(){if(taVoices.isEmpty()){say("Tamil குரல் இல்ல Jack");return;}
         voiceIdx=(voiceIdx+1)%taVoices.size();applyVoice(true);}
-    void say(String s){action.setText("செய்தது: "+s);status.setText(s);
+    void muteBeep(){try{AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
+        if(am!=null&&!am.isStreamMute(AudioManager.STREAM_MUSIC)){
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC,AudioManager.ADJUST_MUTE,0);
+            beepMuted=true;handler.postDelayed(this::unmuteBeep,350);}}catch(Exception ignored){}}
+    void unmuteBeep(){if(!beepMuted)return;beepMuted=false;
+        try{AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);
+            if(am!=null)am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_UNMUTE,0);}catch(Exception ignored){}}
+    void say(String s){unmuteBeep();action.setText("செய்தது: "+s);status.setText(s);
         if(ttsReady)tts.speak(s,TextToSpeech.QUEUE_FLUSH,null,"u1");}
     void setState(int s){orb.setState(s);lines.setState(s);}
     // ---- Listening: tap once ----
     void toggleListen(){if(listening)stopListen();else startListen();}
     protected void onPause(){BubbleService.activityForeground=false;BubbleService.activityListening=false;super.onPause();}
-    void startListen(){BubbleService.activityListening=true;
+    void startListen(){startListen(false);}
+    void startListen(boolean isRetry){BubbleService.activityListening=true;
+        if(sessionActive)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}
         if(!SpeechRecognizer.isRecognitionAvailable(this)){say("Voice recognition இல்ல Jack");return;}
-        if(rec!=null)rec.destroy();
-        rec=SpeechRecognizer.createSpeechRecognizer(this);
-        executed=false;lastPartial="";
+        if(!isRetry){executed=false;lastPartial="";listenRetry=0;}
+        // Reuse one recognizer; destroy/recreate caused mic on/off gaps.
+        if(rec==null){rec=SpeechRecognizer.createSpeechRecognizer(this);listenerSet=false;}
+        if(!listenerSet){listenerSet=true;
         rec.setRecognitionListener(new RecognitionListener(){
             public void onReadyForSpeech(Bundle p){listening=true;setState(1);status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");}
             public void onBeginningOfSpeech(){}
             public void onRmsChanged(float r){}
             public void onBufferReceived(byte[] b){}
             public void onEndOfSpeech(){}
-            public void onError(int e){listening=false;BubbleService.activityListening=false;
-                if(!executed&&!lastPartial.isEmpty()&&!Commands.route(lastPartial).equals("unknown")){execute(lastPartial);return;}
+            public void onError(int e){sessionActive=false;
+                if(!executed&&!lastPartial.isEmpty()&&!Commands.route(lastPartial).equals("unknown")){
+                    listening=false;BubbleService.activityListening=false;execute(lastPartial);return;}
+                // Gap swallowed the speech? Auto-retry once, UI stays "listening".
+                if(!executed&&listenRetry<1&&(e==SpeechRecognizer.ERROR_NO_MATCH
+                        ||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)){
+                    listenRetry++;status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
+                    handler.postDelayed(()->startListen(true),100);return;}
+                listening=false;BubbleService.activityListening=false;
                 setState(0);status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
             public void onResults(Bundle r){
-                listening=false;BubbleService.activityListening=false;ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                sessionActive=false;listening=false;BubbleService.activityListening=false;ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if(m==null||m.isEmpty()){setState(0);return;}
                 String best=m.get(0);
                 for(String alt:m)if(!Commands.route(alt).equals("unknown")){best=alt;break;}
@@ -158,18 +176,28 @@ public class MainActivity extends Activity {
                 if(p.equals(lastPartial))return; lastPartial=p;
                 if(partialExec!=null)handler.removeCallbacks(partialExec);
                 if(!Commands.route(p).equals("unknown")){
-                    partialExec=()->{if(!executed&&listening){listening=false;try{rec.cancel();}catch(Exception ignored){}execute(p);}};
-                    handler.postDelayed(partialExec,1500);}}
+                    partialExec=()->{if(!executed&&listening){listening=false;sessionActive=false;BubbleService.activityListening=false;try{rec.cancel();}catch(Exception ignored){}execute(p);}};
+                    handler.postDelayed(partialExec,2200);}}
             public void onEvent(int t,Bundle p){}
-        });
+        });}
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ta-IN");
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
-        rec.startListening(i);
+        // Long silence windows: full command (name + message) gets time.
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,5000);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,3500);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,6000);
+        sessionActive=true; listening=true; setState(1);
+        status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
+        muteBeep();
+        try{rec.startListening(i);}catch(Exception e){sessionActive=false;
+            handler.postDelayed(()->startListen(true),300);}
     }
-    void stopListen(){listening=false;BubbleService.activityListening=false;if(rec!=null)rec.cancel();setState(0);
+    void stopListen(){listening=false;sessionActive=false;BubbleService.activityListening=false;
+        if(partialExec!=null)handler.removeCallbacks(partialExec);
+        if(rec!=null)rec.cancel();unmuteBeep();setState(0);
         status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
     // ---- Execute ----
     void execute(String raw){

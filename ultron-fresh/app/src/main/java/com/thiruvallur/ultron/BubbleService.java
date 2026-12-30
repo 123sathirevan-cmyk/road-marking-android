@@ -1,9 +1,9 @@
 package com.thiruvallur.ultron;
 import android.app.*; import android.content.*; import android.content.pm.ServiceInfo;
-import android.graphics.PixelFormat; import android.os.*; import android.provider.Settings;
+import android.graphics.PixelFormat; import android.media.AudioManager; import android.os.*; import android.provider.Settings;
 import android.speech.*; import android.speech.tts.*; import android.view.*; import android.widget.Toast;
 import java.util.*;
-// Bubble + wake word. Wake flow: hear "Ultron" -> speak "சொல்லுங்க Jack" ->
+// Bubble + wake word. Wake flow: hear "Ultron" -> speak "சொல்லு Jack செல்லம்" ->
 // open MainActivity listening once (same stable command path) -> back to wake listening.
 // No continuous command loop here; that caused regressions in the old app.
 public class BubbleService extends Service {
@@ -13,9 +13,11 @@ public class BubbleService extends Service {
     public static volatile boolean activityListening=false;
     private SpeechRecognizer rec; private TextToSpeech tts; private boolean ttsReady=false;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private boolean wakeListening=false, waking=false;
-    private long backoffMs=800;
-    private Runnable restartWake;
+    private boolean wakeListening=false, waking=false, sessionActive=false, listenerSet=false;
+    private int errorStreak=0;
+    private Runnable restartWake, pendingWakeCheck;
+    private String pendingWakeHeard="";
+    private AudioManager audio; private boolean beepMuted=false;
     public IBinder onBind(Intent i){return null;}
     void saveError(String e){getSharedPreferences("u",0).edit().putString("bubbleError",e).apply();}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
@@ -65,6 +67,7 @@ public class BubbleService extends Service {
                 }});
             wm.addView(orb,lp);
             running=true; saveError("");
+            audio=(AudioManager)getSystemService(AUDIO_SERVICE);
             initTts();
             scheduleWake(1200);
         }catch(Exception e){saveError(e.getClass().getSimpleName()+": "+e.getMessage());running=false;stopSelf();}
@@ -75,7 +78,7 @@ public class BubbleService extends Service {
         return START_STICKY;
     }
     void openListen(String command){
-        stopWake();
+        stopWake(); unmuteBeep();
         Intent i=new Intent(this,MainActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if(command!=null&&!command.trim().isEmpty())i.putExtra("command",command);
@@ -104,52 +107,90 @@ public class BubbleService extends Service {
         restartWake=this::startWake;
         handler.postDelayed(restartWake,delay);
     }
+    // Recognizer beep comes on STREAM_MUSIC; mute only ~350ms around session
+    // start, then restore. Never left muted: unmuteBeep() before any TTS.
+    void muteBeep(){
+        try{if(audio!=null&&!audio.isStreamMute(AudioManager.STREAM_MUSIC)){
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,AudioManager.ADJUST_MUTE,0);
+            beepMuted=true;
+            handler.postDelayed(this::unmuteBeep,350);}}catch(Exception ignored){}}
+    void unmuteBeep(){
+        if(!beepMuted)return; beepMuted=false;
+        try{if(audio!=null)audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+            AudioManager.ADJUST_UNMUTE,0);}catch(Exception ignored){}}
     void startWake(){
-        if(!running||!wakeOn()||waking)return;
-        if(activityForeground||activityListening){scheduleWake(1500);return;} // MainActivity owns mic
+        if(!running||!wakeOn()||waking||sessionActive)return;
+        if(activityForeground||activityListening){scheduleWake(1200);return;} // MainActivity owns mic
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 !=android.content.pm.PackageManager.PERMISSION_GRANTED){scheduleWake(5000);return;}
         if(!SpeechRecognizer.isRecognitionAvailable(this))return;
         try{
-            if(rec!=null)rec.destroy();
-            rec=SpeechRecognizer.createSpeechRecognizer(this);
+            // Reuse ONE recognizer instance; destroy/recreate each cycle was a
+            // big part of the on/off "tak tak" gap. Cancel only, destroy onDestroy.
+            if(rec==null){rec=SpeechRecognizer.createSpeechRecognizer(this);listenerSet=false;}
+            if(!listenerSet){listenerSet=true;
             rec.setRecognitionListener(new RecognitionListener(){
-                public void onReadyForSpeech(Bundle p){wakeListening=true;if(orb!=null)orb.setState(1);}
-                public void onBeginningOfSpeech(){}
+                public void onReadyForSpeech(Bundle p){wakeListening=true;errorStreak=0;
+                    if(orb!=null)orb.setState(1);} // steady green, no flicker
+                public void onBeginningOfSpeech(){errorStreak=0;}
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
                 public void onEndOfSpeech(){}
                 public void onError(int e){
-                    wakeListening=false;if(orb!=null)orb.setState(0);
+                    sessionActive=false; wakeListening=false;
                     if(waking)return;
-                    backoffMs=Math.min(5000,backoffMs*2);
-                    scheduleWake(backoffMs);
+                    // Orb stays in listening state across restarts (no flicker).
+                    // Silence/no-match = normal cycle: restart almost instantly.
+                    // Only repeated hard errors back off, capped at 2s.
+                    if(e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                            ||e==SpeechRecognizer.ERROR_NO_MATCH){errorStreak=0;scheduleWake(80);}
+                    else if(e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY){
+                        try{rec.cancel();}catch(Exception ignored){} scheduleWake(300);}
+                    else{errorStreak++;
+                        scheduleWake(errorStreak<3?150:Math.min(2000,300L*errorStreak));}
                 }
                 public void onResults(Bundle r){
-                    wakeListening=false;if(orb!=null)orb.setState(0);
+                    sessionActive=false; wakeListening=false;
                     ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(m!=null)for(String alt:m)if(checkWake(alt))return;
-                    backoffMs=800;scheduleWake(500);
+                    errorStreak=0; scheduleWake(80); // instant next session
                 }
                 public void onPartialResults(Bundle r){
+                    // Never restart on partials. Debounce wake: one utterance,
+                    // one wake, even if partials repeat/update.
                     ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if(m==null)return;
+                    if(m==null||waking)return;
                     for(String alt:m){
-                        // only wake on partial when a full command follows, else wait for final
+                        if(!Commands.containsWake(alt))continue;
                         String rest=Commands.stripWake(alt);
-                        if(Commands.containsWake(alt)&&!rest.isEmpty()
-                                &&!Commands.route(rest).equals("unknown")){checkWake(alt);return;}
+                        if(!rest.isEmpty()&&!Commands.route(rest).equals("unknown")){
+                            checkWake(alt);return;} // full command already heard
+                        // wake word alone so far: wait 700ms for command words
+                        // to follow, then wake with whatever was heard.
+                        pendingWakeHeard=alt;
+                        if(pendingWakeCheck==null){
+                            pendingWakeCheck=()->{pendingWakeCheck=null;
+                                if(!waking)checkWake(pendingWakeHeard);};
+                            handler.postDelayed(pendingWakeCheck,700);}
+                        return;
                     }
                 }
                 public void onEvent(int t,Bundle p){}
-            });
+            });}
             Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ta-IN");
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
+            // Long sessions: don't cut Jack off mid-sentence / cycle so often.
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,6000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,4000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,8000);
+            sessionActive=true;
+            if(orb!=null)orb.setState(1);
+            muteBeep();
             rec.startListening(i);
-        }catch(Exception e){scheduleWake(3000);}
+        }catch(Exception e){sessionActive=false;scheduleWake(500);}
     }
     boolean checkWake(String heard){
         if(waking||!Commands.containsWake(heard))return false;
@@ -161,17 +202,20 @@ public class BubbleService extends Service {
         }
         waking=true;
         if(orb!=null)orb.setState(2);
-        if(ttsReady)tts.speak("சொல்லுங்க Jack",TextToSpeech.QUEUE_FLUSH,null,"wake1");
+        unmuteBeep();
+        if(ttsReady)tts.speak("சொல்லு Jack செல்லம்",TextToSpeech.QUEUE_FLUSH,null,"wake1");
         else{waking=false;openListen(null);}
         // safety: if TTS callback never comes, open anyway
         handler.postDelayed(()->{if(waking){waking=false;openListen(null);}},3500);
         return true;
     }
     void stopWake(){
-        wakeListening=false;
+        wakeListening=false; sessionActive=false;
         if(restartWake!=null)handler.removeCallbacks(restartWake);
+        if(pendingWakeCheck!=null){handler.removeCallbacks(pendingWakeCheck);pendingWakeCheck=null;}
         if(rec!=null){try{rec.cancel();}catch(Exception ignored){}}
-        if(orb!=null)orb.setState(0);
+        unmuteBeep();
+        if(orb!=null&&!waking)orb.setState(0);
     }
     public void onTaskRemoved(Intent root){
         try{Intent i=new Intent(this,BubbleService.class);
