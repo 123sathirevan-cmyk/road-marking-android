@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
     void startBubble(){
         getSharedPreferences("u",0).edit().putBoolean("bubbleOn",true).apply();
         // Clean restart: after an update the old service is dead/stale;
-        // stop first, then start fresh so KWS/wake state is rebuilt.
+        // stop first, then start fresh so wake state is rebuilt.
         if(BubbleService.running){stopService(new Intent(this,BubbleService.class));
             handler.postDelayed(this::startBubbleFresh,700);}
         else startBubbleFresh();
@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
             +"  |  மேல காட்டு permission: "+(overlay?"✓":"✗")
             +(err!=null&&!err.isEmpty()?"  |  error: "+err:"")
             +"\n"+getSharedPreferences("u",0).getString("wakeMode","Wake: -")
-            +"\nDiag: "+getSharedPreferences("u",0).getString("kwsDiag","-")
+            +"\nDiag: "+getSharedPreferences("u",0).getString("wakeDiag","-")
             +"\nSelf-check: mic "+ok(Manifest.permission.RECORD_AUDIO)
             +" recognizer "+(SpeechRecognizer.isRecognitionAvailable(this)?"✓":"✗")
             +" command-route "+(Commands.route("WhatsApp open panni message pannu").equals("whatsapp")?"✓":"✗")
@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
     void startListen(){startListen(false);}
     void startListen(boolean isRetry){BubbleService.activityListening=true;
         // Command priority: service must fully release mic/recognizer NOW
-        // (synchronous), whatever bubble/wake/KWS state it is in.
+        // (synchronous), whatever bubble/wake state it is in.
         if(BubbleService.instance!=null)BubbleService.instance.onActivityForeground();
         if(sessionActive)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}

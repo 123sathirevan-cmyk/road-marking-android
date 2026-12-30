@@ -3,10 +3,8 @@ import android.app.*; import android.content.*; import android.content.pm.Servic
 import android.graphics.PixelFormat; import android.media.*; import android.os.*; import android.provider.Settings;
 import android.speech.*; import android.speech.tts.*; import android.view.*; import android.widget.Toast;
 import java.util.*;
-import com.k2fsa.sherpa.onnx.*;
-// v10: offline keyword spotting (sherpa-onnx) on continuous AudioRecord.
-// NO SpeechRecognizer for wake -> mic indicator stays steady, no on/off cycling.
-// Recognizer only opens AFTER "Ultron" spotted, for the command.
+// v14 light: NO native libs/model (sherpa builds v10-v13 failed install on Jack's Samsung).
+// Wake = VAD continuous AudioRecord + recognizer check for "Ultron".
 // Bubble + wake word. Wake flow: hear "Ultron" (leading word only) -> speak "சொல்லு Jack" ->
 // open MainActivity listening once (same stable command path) -> back to wake listening.
 // No continuous command loop here; that caused regressions in the old app.
@@ -31,10 +29,9 @@ public class BubbleService extends Service {
     private AudioRecord vadRec; private Thread vadThread;
     private volatile boolean vadRunning=false, vadFallback=false, checkingSpeech=false;
     private int checkRetry=0;
-    private KeywordSpotter kws; private volatile boolean kwsFailed=false;
-    private volatile int captureGen=0; // bumped on stop: stale KWS/VAD threads must not wake/fallback
+    private volatile int captureGen=0; // bumped on stop: stale VAD threads must not wake/fallback
     public static volatile String wakeMode="";
-    void diag(String d){getSharedPreferences("u",0).edit().putString("kwsDiag",d).apply();}
+    void diag(String d){getSharedPreferences("u",0).edit().putString("wakeDiag",d).apply();}
     public IBinder onBind(Intent i){return null;}
     void saveError(String e){getSharedPreferences("u",0).edit().putString("bubbleError",e).apply();}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
@@ -54,7 +51,7 @@ public class BubbleService extends Service {
         activityForeground=false; activityListening=false;
         handler.post(()->{if(running&&wakeOn()){
             // Clear any stuck flags from foreground session, retry VAD fresh
-            waking=false; sessionActive=false; checkingSpeech=false; vadFallback=false; kwsFailed=false;
+            waking=false; sessionActive=false; checkingSpeech=false; vadFallback=false;
             stopVadCapture();
             status("Wake: starting…");scheduleWake(400);startWatchdog();}});
     }
@@ -135,7 +132,7 @@ public class BubbleService extends Service {
         else if(i!=null&&"ACTIVITY_BG".equals(i.getAction()))onActivityBackground();
         else if(i!=null&&"WAKE_TEST".equals(i.getAction())){
             // Clean wake restart + diagnostics for screenshot
-            waking=false;sessionActive=false;checkingSpeech=false;vadFallback=false;kwsFailed=false;
+            waking=false;sessionActive=false;checkingSpeech=false;vadFallback=false;
             stopWake();
             diag("wake test: mic="+(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED?"✓":"✗")
                 +" overlay="+(Settings.canDrawOverlays(this)?"✓":"✗")+" wakeOn="+wakeOn()+" fg="+activityForeground);
@@ -197,96 +194,11 @@ public class BubbleService extends Service {
             status("Wake: paused (app open) ✓");return;} // MainActivity owns mic; onActivityBackground resumes
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 !=android.content.pm.PackageManager.PERMISSION_GRANTED){scheduleWake(5000);return;}
-        if(!kwsFailed&&startKws())return; // offline KWS: steady mic, no recognizer cycling
-        if(!vadFallback&&startVad())return; // fallback continuous capture
+        if(!vadFallback&&startVad())return; // continuous capture, steady mic
         startRecognizerWake();
     }
 
-    // Offline keyword spotter: AudioRecord PCM -> sherpa-onnx KWS ("Ultron").
-    // Mic never cycles; recognizer is not involved until keyword spotted.
-    boolean startKws(){
-        try{
-            int sr=16000;
-            int min=AudioRecord.getMinBufferSize(sr,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-            if(min<=0)throw new Exception("no buffer");
-            vadRec=new AudioRecord(MediaRecorder.AudioSource.MIC,sr,
-                AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,sr*2));
-            if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
-            vadRunning=true; final int gen=++captureGen; status("Wake: offline KWS starting…");
-            if(orb!=null)orb.setState(1);
-            vadThread=new Thread(()->{
-                try{
-                    if(kws==null){
-                        OnlineTransducerModelConfig tr=new OnlineTransducerModelConfig();
-                        tr.setEncoder("kws/encoder.int8.onnx");
-                        tr.setDecoder("kws/decoder.int8.onnx");
-                        tr.setJoiner("kws/joiner.int8.onnx");
-                        OnlineModelConfig mc=new OnlineModelConfig();
-                        mc.setTransducer(tr); mc.setTokens("kws/tokens.txt");
-                        mc.setNumThreads(2); mc.setDebug(false); mc.setProvider("cpu");
-                        KeywordSpotterConfig cfg=new KeywordSpotterConfig();
-                        cfg.setFeatConfig(new FeatureConfig(16000,80,0.0f));
-                        cfg.setModelConfig(mc); cfg.setMaxActivePaths(4);
-                        cfg.setKeywordsFile("kws/keywords.txt");
-                        cfg.setKeywordsScore(2.0f); cfg.setKeywordsThreshold(0.15f);
-                        cfg.setNumTrailingBlanks(1);
-                        kws=new KeywordSpotter(getAssets(),cfg);
-                    }
-                    OnlineStream stream=kws.createStream("");
-                    vadRec.startRecording();
-                    if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
-                        throw new Exception("not recording");
-                    handler.post(()->status("Wake: offline KWS \u2713 (Jack-\u0ba9\u0bc1 \u0b95\u0bc2\u0baa\u0bcd\u0baa\u0bbf\u0b9f\u0bc1\u0b99\u0bcd\u0b95)"));
-                    short[] buf=new short[1600]; float[] samples=new float[1600]; long frames=0; int errReads=0;
-                    while(vadRunning&&gen==captureGen){
-                        int n=vadRec.read(buf,0,buf.length);
-                        if(n<0){if(++errReads>50)throw new Exception("AudioRecord read error "+n);Thread.sleep(10);continue;}
-                        if(n==0){Thread.sleep(10);continue;}
-                        if(++frames%20==0){double sm=0;for(int i=0;i<n;i++)sm+=(double)buf[i]*buf[i];
-                            final int rms=(int)Math.sqrt(sm/n);
-                            handler.post(()->diag("KWS listening, mic level="+rms+" (pesum pothu 500+ varanum)"));}
-                        for(int i=0;i<n;i++)samples[i]=buf[i]/32768.0f;
-                        stream.acceptWaveform(n==buf.length?samples:java.util.Arrays.copyOf(samples,n),16000);
-                        while(kws.isReady(stream)){
-                            kws.decode(stream);
-                            String kw=kws.getResult(stream).getKeyword();
-                            if(kw!=null&&!kw.trim().isEmpty()){
-                                kws.reset(stream);
-                                vadRunning=false;
-                                handler.post(this::wakeNow);
-                                stream.release();
-                                return;
-                            }
-                        }
-                    }
-                    stream.release();
-                }catch(Throwable e){
-                    if(vadRunning&&gen==captureGen){ // genuine failure -> v9 fallback path
-                        kwsFailed=true;
-                        handler.post(()->{stopVadCapture();
-                            status("Wake: KWS fallback (VAD+recognizer)");diag("KWS FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage());
-                            scheduleWake(300);});
-                    }
-                }finally{if(gen==captureGen)vadRunning=false;}
-            },"ultron-kws");
-            vadThread.setDaemon(true); vadThread.start();
-            return true;
-        }catch(Throwable e){
-            kwsFailed=true; diag("KWS start FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage());
-            stopVadCapture(); return false;
-        }
-    }
-    // Keyword spotted offline: speak reply, then command listening opens.
-    void wakeNow(){
-        if(waking||activityForeground||activityListening){scheduleWake(800);return;}
-        stopWake(); waking=true; status("Wake: \"Ultron\" \u0b95\u0bc7\u0b9f\u0bcd\u0b9f\u0ba4\u0bc1 \u2713 (offline KWS)");diag("last spot (KWS): "+new java.util.Date());
-        if(orb!=null)orb.setState(2);
-        unmuteBeep();
-        if(ttsReady)tts.speak("\u0b9a\u0bca\u0bb2\u0bcd\u0bb2\u0bc1 Jack",TextToSpeech.QUEUE_FLUSH,null,"wake1");
-        else{waking=false;openListen(null);}
-        handler.postDelayed(()->{if(waking){waking=false;openListen(null);}},3500);
-    }
-    // Continuous AudioRecord + adaptive energy VAD (fallback). Mic indicator stays steady
+    // Continuous AudioRecord + adaptive energy VAD. Mic indicator stays steady
     // ON (no tak-tak cycling). On speech onset, hand mic to recognizer check.
     boolean startVad(){
         try{
@@ -298,7 +210,7 @@ public class BubbleService extends Service {
             if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
             vadRec.startRecording();
             if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new Exception("not recording");
-            vadRunning=true; final int gen=++captureGen; status("Wake: VAD கேக்குது ✓ (Ultron-னு கூப்பிடுங்க)");
+            vadRunning=true; final int gen=++captureGen; status("Wake: VAD கேக்குது ✓ (Ultron-னு கூப்பிடுங்க)"); diag("VAD listening (light v14, no native libs)");
             if(orb!=null)orb.setState(1);
             vadThread=new Thread(()->{
                 short[] buf=new short[320]; // 20ms frames @16k
@@ -329,7 +241,7 @@ public class BubbleService extends Service {
         }
     }
     void stopVadCapture(){
-        captureGen++; // invalidate any running KWS/VAD thread immediately
+        captureGen++; // invalidate any running VAD thread immediately
         vadRunning=false;
         if(vadRec!=null){try{vadRec.stop();}catch(Exception ignored){}
             try{vadRec.release();}catch(Exception ignored){} vadRec=null;}
