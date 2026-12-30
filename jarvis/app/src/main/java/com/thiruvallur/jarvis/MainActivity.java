@@ -75,9 +75,10 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         if (autostartPending) {
             autostartPending = false;
             orbView.postDelayed(() -> core.startCommandMode(), 500);
-        } else if (core.continuousEnabled() && core.isCommandLoopActive()) {
-            // Returned from WhatsApp/other app: continuous listening resumes,
-            // toggle stays ON (only Jack turns it OFF).
+        } else if (core.continuousEnabled() && core.isCommandLoopActive()
+                && !core.suppressResumeRestart()) {
+            // Returned from WhatsApp/other app after 5s+: resume listening.
+            // Within 5s of external launch, do NOT restart (focus stealing).
             orbView.postDelayed(() -> core.startCommandMode(), 600);
         }
     }
@@ -194,13 +195,13 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         statusView = makeLabel("Ready Jack. Orb தட்டி பேசுங்க.", 19, "#FFFFFF");
         root.addView(statusView);
 
-        heardView = makeLabel("", 16, "#FFD166");
+        heardView = makeLabel("", 19, "#FFD166");
         heardView.setPadding(0, dp(10), 0, 0);
         root.addView(heardView);
 
         replyView = makeLabel(
                 "உதாரணம்: YouTube open pannu, Santhanam anna-ku call pannu, 50 m2 bag evlo",
-                16, "#D9F6FF");
+                18, "#D9F6FF");
         replyView.setPadding(0, dp(8), 0, dp(10));
         root.addView(replyView);
 
@@ -252,8 +253,8 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
                 final String cmd = chip[1];
                 cb.setOnClickListener(v -> {
                     if ("whatsapp message".equals(cmd)) {
-                        replyView.setText("பேசி சொல்லுங்க Jack: WhatsApp-la Santhanam anna-ku naalaikku varen-nu message pannu");
-                        core.toggleCommandMode();
+                        // Direct test: tap must land in WhatsApp.
+                        core.testAction("whatsapp");
                     } else if ("sms message".equals(cmd)) {
                         replyView.setText("பேசி சொல்லுங்க Jack: SMS-la Santhanam anna-ku naalaikku varen-nu message pannu");
                         core.toggleCommandMode();

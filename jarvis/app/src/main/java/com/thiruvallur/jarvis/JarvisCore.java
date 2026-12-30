@@ -94,6 +94,8 @@ public class JarvisCore {
     private boolean suspended = false;
     private int listenSeq = 0;
     private boolean externalAppOpened = false;
+    private long externalLaunchAtMs = 0;
+    private String lastLaunchError = "";
 
     private List<ContactMatch> pendingMatches = null;
     private String pendingKind = "call";
@@ -811,7 +813,8 @@ public class JarvisCore {
             {"இன்ஸ்டாகிராம்", "instagram"}, {"இன்ஸ்டகிராம்", "instagram"},
             {"இன்ஸ்டாக்ராம்", "instagram"}, {"இன்ஸ்டா", "instagram"},
             {"யூடியூப்", "youtube"}, {"யூட்யூப்", "youtube"}, {"யூ டியூப்", "youtube"},
-            {"வாட்ஸ் அப்", "whatsapp"}, {"வாட்ஸ் ஆப்", "whatsapp"},
+            {"வாட்ஸ் அப்", "whatsapp"}, {"வாட்ஸ் ஆப்", "whatsapp"}, {"வாட்ஸ்ஆப்", "whatsapp"},
+            {"whats app", "whatsapp"}, {"வாட்ஸ் அப் பண்ணி", "whatsapp open"},
             {"வாட்ஸ் அப", "whatsapp"}, {"வாட்ச் அப்", "whatsapp"},
             {"வாட்ஸ்அப்", "whatsapp"}, {"வாட்சப்", "whatsapp"}, {"வாட்ஸாப்", "whatsapp"},
             {"வாட்ஸப்", "whatsapp"}, {"வாட்ஸ்", "whatsapp"},
@@ -828,7 +831,7 @@ public class JarvisCore {
             {"மில்க்", "milk"}, {"மில்க", "milk"},
             {"அல்ட்ரான்", "ultron"}, {"அல்ட்ரோன்", "ultron"}, {"ஃப்ரைடே", "friday"},
             {"whatsappல", "whatsapp la"}, {"வாட்ஸ்அப்ல", "whatsapp la"},
-            {"மெசேஜ்", "message"}, {"மெஸேஜ்", "message"}, {"மெசஜ்", "message"},
+            {"மெசேஜ்", "message"}, {"மெஸேஜ்", "message"}, {"மெசஜ்", "message"}, {"மெஸ்ஸேஜ்", "message"}, {"மெசேஜ் பண்ணு", "message pannu"},
             {"ஹாய்", "hi"}, {"ஹாய", "hi"}, {"ஹலோ", "hello"},
             {"பண்ணுங்க", "pannu"}, {"பண்ணு", "pannu"}, {"பண்ணி", " "},
             {"அனுப்பு", "anuppu"}, {"அனுப்புங்க", "anuppu"},
@@ -839,6 +842,7 @@ public class JarvisCore {
             {"கேப்ஷன்", "caption"}, {"எஸ்எம்எஸ்", "sms"},
         };
         for (String[] pair : map) t = t.replace(pair[0], pair[1]);
+        t = t.replaceAll("\\bwhatsap\\b", "whatsapp").replace("whatsappp", "whatsapp");
         t = t.replaceAll("[.,!?;:]+", " ").replaceAll("\\s+", " ").trim();
         // Strip wake words anywhere EXCEPT when followed by "ku" (contact name,
         // e.g. "milk ku hi message pannu" — Milk is the contact here).
@@ -892,15 +896,40 @@ public class JarvisCore {
         heard("கேட்டது: (button) " + key);
         if ("torch".equals(key)) {
             setTorch(!torchOn);
+        } else if ("whatsapp".equals(key)) {
+            openWhatsAppFallback("");
         } else {
             openAppByKey(key);
         }
+    }
+
+    /** v6 routing: WhatsApp/SMS FIRST. Any whatsapp keyword executes WhatsApp
+     *  flow (never example text), even if name/message parse fails. */
+    public static boolean isWhatsAppCommand(String t) {
+        return t != null && t.contains("whatsapp");
+    }
+    public static boolean isSmsCommand(String t) {
+        return t != null && (t.contains(" sms") || t.startsWith("sms"));
+    }
+    public static String routeFor(String raw) {
+        String t = normalizeCommand(raw);
+        if (isWhatsAppCommand(t)) return "whatsapp";
+        if (isSmsCommand(t)) return "sms";
+        String app = matchAppKey(t);
+        return app != null ? app : "other";
+    }
+    public boolean suppressResumeRestart() {
+        return externalLaunchAtMs > 0
+                && System.currentTimeMillis() - externalLaunchAtMs < 5000;
     }
 
     public void handleCommand(String raw) {
         String heardText = raw == null ? "" : raw.trim();
         heard("கேட்டது: " + heardText);
         String t = normalizeCommand(heardText);
+        // FIRST: WhatsApp / SMS (before help/example/app-open branches)
+        if (isWhatsAppCommand(t)) { handleMessageCommand(t, "whatsapp"); return; }
+        if (isSmsCommand(t)) { handleMessageCommand(t, "sms"); return; }
 
         if (has(t, "bubble off", "bubble close", "பபுள் ஆஃப்", "வட்டம் மூடு")) {
             commandLoopActive = false;
@@ -1140,28 +1169,38 @@ public class JarvisCore {
         }
     }
 
-    /** Launch another app without the listening loop stealing focus back. */
+    /** Launch another app without listening/TTS stealing focus back. */
     private boolean launchExternal(Intent intent, String name) {
+        return tryLaunch(intent, name, false);
+    }
+
+    private boolean tryLaunch(Intent intent, String name, boolean quietFail) {
         cancelListening();
         if (tts != null) {
             try { tts.stop(); } catch (Exception ignored) { }
         }
         isSpeaking = false;
-        if (!continuousEnabled()) commandLoopActive = false;
         followUpsLeft = 0;
         externalAppOpened = true;
+        externalLaunchAtMs = System.currentTimeMillis();
         try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             ctx.startActivity(intent);
+            lastLaunchError = "";
             if (listener != null) listener.onReply("செய்தது: " + name + " திறந்துட்டேன் Jack.");
             status("✅ " + name + " திறந்துட்டேன் Jack");
-            speak(name + " திறந்துட்டேன் Jack.");
+            // No TTS after launch: speaking/restart must not pull Ultron front.
             return true;
         } catch (Exception e) {
-            externalAppOpened = false;
-            if (listener != null) listener.onReply("செய்தது: " + name + " திறக்க முடியல Jack.");
-            reply(name + " திறக்க முடியல Jack.");
+            lastLaunchError = e.getClass().getSimpleName() + ": "
+                    + (e.getMessage() == null ? "" : e.getMessage());
+            if (!quietFail) {
+                externalAppOpened = false;
+                if (listener != null) listener.onReply("செய்தது: " + name
+                        + " திறக்க முடியல Jack. Error: " + lastLaunchError);
+                status("❌ " + name + " திறக்க முடியல: " + lastLaunchError);
+            }
             return false;
         }
     }
@@ -1180,8 +1219,9 @@ public class JarvisCore {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl));
             if (launchExternal(i, name)) return;
         }
-        if (listener != null) listener.onReply("செய்தது: " + name + " app இந்த phone-ல இல்ல Jack.");
-        reply(name + " app இந்த phone-ல இல்ல Jack.");
+        if (listener != null) listener.onReply("செய்தது: " + name
+                + " திறக்க முடியல Jack. Error: " + lastLaunchError);
+        status("❌ " + name + " திறக்க முடியல Jack");
     }
 
     private void setTorch(boolean on) {
@@ -1291,6 +1331,34 @@ public class JarvisCore {
         return s;
     }
 
+    private void handleMessageCommand(String t, String kind) {
+        String[] parsed = parseMessageCommand(t);
+        if (parsed != null) {
+            if (listener != null) listener.onReply("செய்தது: " + kind + " -> "
+                    + parsed[0] + " : " + parsed[1]);
+            resolveContact(parsed[0], kind, parsed[1]);
+            return;
+        }
+        // Parse failed (no name/message): STILL go to WhatsApp/SMS.
+        String msg = extractLooseMessage(t);
+        if ("whatsapp".equals(kind)) {
+            if (listener != null) listener.onReply("செய்தது: WhatsApp திறக்குறேன் Jack"
+                    + (msg.isEmpty() ? "." : ", message: " + msg));
+            openWhatsAppFallback(msg);
+        } else {
+            if (listener != null) listener.onReply("செய்தது: SMS திறக்குறேன் Jack.");
+            openShareMessage("sms", msg);
+        }
+    }
+
+    private static String extractLooseMessage(String t) {
+        String s = t.replace("whatsapp", " ").replace("sms", " ")
+                .replace("open", " ").replace("message", " ")
+                .replace("pannu", " ").replace("anuppu", " ")
+                .replaceAll("\\s+", " ").trim();
+        return s.length() >= 2 ? s : "";
+    }
+
     private boolean handleAdvanced(String heardText, String t) {
         // Help
         if (has(t, "enna panna mudiyum", "என்ன பண்ண முடியும்", "help", "features", "என்ன செய்வ")) {
@@ -1300,21 +1368,8 @@ public class JarvisCore {
                     + "எல்லாம் பண்ணுவேன். கீழ இருக்குற button தட்டியும் பாக்கலாம்.");
             return true;
         }
-        // WhatsApp / SMS message to contact
-        boolean waMsg = t.contains("whatsapp")
-                && (has(t, "message", "msg", "anuppu", "sollu", "சொல்லு")
-                    || (t.contains(" ku ") && has(t, "pannu")));
-        boolean smsMsg = has(t, "sms") && has(t, "message", "anuppu", "pannu");
-        if (waMsg || smsMsg) {
-            String[] parsed = parseMessageCommand(t);
-            if (parsed == null) {
-                reply("யாருக்கு என்ன message Jack? உதாரணம்: WhatsApp-la Santhanam anna-ku "
-                        + "naalaikku varen-nu message pannu.");
-                return true;
-            }
-            resolveContact(parsed[0], waMsg ? "whatsapp" : "sms", parsed[1]);
-            return true;
-        }
+        if (isWhatsAppCommand(t)) { handleMessageCommand(t, "whatsapp"); return true; }
+        if (isSmsCommand(t)) { handleMessageCommand(t, "sms"); return true; }
         // Reminder
         if (has(t, "reminder", "ஞாபகம்", "nyabagam")) {
             doReminder(t);
@@ -1418,6 +1473,8 @@ public class JarvisCore {
         if (checkPerm(Manifest.permission.READ_CONTACTS)
                 != PackageManager.PERMISSION_GRANTED) {
             if (listener != null) listener.onNeedPermissions();
+            if ("whatsapp".equals(kind)) { openWhatsAppFallback(message); return; }
+            if ("sms".equals(kind)) { openShareMessage("sms", message); return; }
             reply("Jack, contact permission இல்ல. Permission Allow குடுத்துட்டு மறுபடி சொல்லுங்க.");
             return;
         }
@@ -1437,6 +1494,13 @@ public class JarvisCore {
                 } else {
                     reply("Jack, '" + query + "' அந்த பேர் contact-ல இல்ல.");
                 }
+            } else if ("whatsapp".equals(kind) || "sms".equals(kind)) {
+                if (listener != null) listener.onReply("செய்தது: '" + query
+                        + "' exact contact இல்ல Jack. Message ready-யோட "
+                        + ("whatsapp".equals(kind) ? "WhatsApp" : "SMS")
+                        + " திறந்துட்டேன், யாருக்குனு select பண்ணுங்க.");
+                if ("whatsapp".equals(kind)) openWhatsAppFallback(message);
+                else openShareMessage("sms", message);
             } else {
                 pendingMatches = closest;
                 pendingKind = kind;
@@ -1481,11 +1545,41 @@ public class JarvisCore {
     }
 
     private void openWhatsAppMessage(ContactMatch c, String message) {
-        String url = "https://wa.me/" + intlNumber(c.number)
-                + "?text=" + Uri.encode(message);
+        String num = intlNumber(c.number);
+        String text = message == null ? "" : message;
         if (listener != null) listener.onReply("செய்தது: WhatsApp-ல " + c.name
                 + "-க்கு message ready Jack. Send button தட்டுங்க.");
-        launchExternal(new Intent(Intent.ACTION_VIEW, Uri.parse(url)), "WhatsApp");
+        // Fallback chain, each quiet on failure except last.
+        if (tryLaunch(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                "https://wa.me/" + num + "?text=" + Uri.encode(text))),
+                "WhatsApp", true)) return;
+        if (tryLaunch(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                "whatsapp://send?phone=" + num + "&text=" + Uri.encode(text))),
+                "WhatsApp", true)) return;
+        openWhatsAppFallback(text);
+    }
+
+    /** Always lands in WhatsApp (or store/web) — never stays in Ultron. */
+    public void openWhatsAppFallback(String message) {
+        String text = message == null ? "" : message;
+        if (!text.isEmpty()) {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.setPackage("com.whatsapp");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            if (tryLaunch(send, "WhatsApp", true)) return;
+            if (tryLaunch(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://wa.me/?text=" + Uri.encode(text))),
+                    "WhatsApp", true)) return;
+        }
+        Intent launch = null;
+        try { launch = ctx.getPackageManager().getLaunchIntentForPackage("com.whatsapp"); }
+        catch (Exception ignored) { }
+        if (launch != null && tryLaunch(launch, "WhatsApp", true)) return;
+        if (tryLaunch(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                "market://details?id=com.whatsapp")), "WhatsApp", true)) return;
+        tryLaunch(new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://www.whatsapp.com")), "WhatsApp", false);
     }
 
     private void openSmsMessage(ContactMatch c, String message) {
@@ -1496,23 +1590,10 @@ public class JarvisCore {
     }
 
     private void openShareMessage(String kind, String message) {
-        try {
-            if ("whatsapp".equals(kind)) {
-                Intent i = new Intent(Intent.ACTION_SEND);
-                i.setType("text/plain");
-                i.setPackage("com.whatsapp");
-                i.putExtra(Intent.EXTRA_TEXT, message);
-                if (launchExternal(i, "WhatsApp")) return;
-                launchExternal(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                        "https://wa.me/?text=" + Uri.encode(message))), "WhatsApp");
-            } else {
-                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"));
-                i.putExtra("sms_body", message);
-                launchExternal(i, "SMS");
-            }
-        } catch (Exception e) {
-            reply("Message திறக்க முடியல Jack.");
-        }
+        if ("whatsapp".equals(kind)) { openWhatsAppFallback(message); return; }
+        Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"));
+        i.putExtra("sms_body", message == null ? "" : message);
+        launchExternal(i, "SMS");
     }
 
     private void doReminder(String t) {
