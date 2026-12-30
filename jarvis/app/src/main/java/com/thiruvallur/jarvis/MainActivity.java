@@ -13,6 +13,8 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -353,6 +355,7 @@ public class MainActivity extends Activity {
         String heard = raw == null ? "" : raw.trim();
         heardView.setText("கேட்டது: " + heard);
         String t = heard.toLowerCase(Locale.ROOT);
+        t = t.replaceFirst("^(hey\\s+)?(jarvis|milk|ஜார்விஸ்|மில்க்)[,\\s]+", "");
 
         if (has(t, "bubble off", "bubble close", "பபுள் ஆஃப்", "வட்டம் மூடு")) {
             stopService(new Intent(this, BubbleService.class));
@@ -377,6 +380,14 @@ public class MainActivity extends Activity {
         }
         if (has(t, "chrome", "browser", "குரோம்")) {
             openApp("Chrome", "com.android.chrome", "https://www.google.com");
+            return;
+        }
+        if (has(t, "selfie", "செல்ஃபி", "செல்பி", "photo edu", "போட்டோ எடு")) {
+            doSelfieCountdown();
+            return;
+        }
+        if (has(t, "alarm", "அலாரம்") && !numbersIn(t).isEmpty()) {
+            doAlarm(t);
             return;
         }
         if (has(t, "camera", "கேமரா")) {
@@ -435,13 +446,24 @@ public class MainActivity extends Activity {
         if (has(t, "volume", "sound", "சத்தம்", "வால்யூம்")) {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (am != null) {
-                int dir = has(t, "down", "குறை", "கம்மி")
-                        ? AudioManager.ADJUST_LOWER : AudioManager.ADJUST_RAISE;
-                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir,
-                        AudioManager.FLAG_SHOW_UI);
-                reply(dir == AudioManager.ADJUST_RAISE
-                        ? "சத்தம் கூட்டிட்டேன் Jack sir."
-                        : "சத்தம் குறைச்சுட்டேன் Jack sir.");
+                if (has(t, "full", "max", "முழு", "ஃபுல்")) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC,
+                            am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                            AudioManager.FLAG_SHOW_UI);
+                    reply("Volume full பண்ணிட்டேன் Jack sir.");
+                } else if (has(t, "mute", "silent", "அமைதி", "ம்யூட்")) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, 0,
+                            AudioManager.FLAG_SHOW_UI);
+                    reply("Volume mute பண்ணிட்டேன் Jack sir.");
+                } else {
+                    int dir = has(t, "down", "குறை", "கம்மி")
+                            ? AudioManager.ADJUST_LOWER : AudioManager.ADJUST_RAISE;
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir,
+                            AudioManager.FLAG_SHOW_UI);
+                    reply(dir == AudioManager.ADJUST_RAISE
+                            ? "சத்தம் கூட்டிட்டேன் Jack sir."
+                            : "சத்தம் குறைச்சுட்டேன் Jack sir.");
+                }
             }
             return;
         }
@@ -497,6 +519,52 @@ public class MainActivity extends Activity {
         }
         reply("மன்னிச்சுக்கோங்க Jack sir, அது இன்னும் எனக்கு தெரியாது. "
                 + "YouTube open pannu, bag கணக்கு, call, time மாதிரி சொல்லி பாருங்க.");
+    }
+
+    private void doSelfieCountdown() {
+        reply("சரி Jack sir, selfie ready. மூணு...");
+        Handler handler = new Handler(Looper.getMainLooper());
+        handler.postDelayed(() -> speak("ரெண்டு..."), 1000);
+        handler.postDelayed(() -> speak("ஒண்ணு..."), 2000);
+        handler.postDelayed(() -> {
+            speak("Smile Jack sir!");
+            try {
+                Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                i.putExtra("android.intent.extras.CAMERA_FACING", 1);
+                i.putExtra("android.intent.extra.USE_FRONT_CAMERA", true);
+                i.putExtra("android.intent.extras.LENS_FACING_FRONT", 1);
+                startActivity(i);
+                replyView.setText("Front camera திறந்துட்டேன் Jack sir, "
+                        + "photo button தட்டுங்க.");
+            } catch (Exception e) {
+                reply("Camera திறக்க முடியல Jack sir.");
+            }
+        }, 3000);
+    }
+
+    private void doAlarm(String t) {
+        List<Double> nums = numbersIn(t);
+        int hour = nums.get(0).intValue();
+        int minute = nums.size() > 1 ? nums.get(1).intValue() : 0;
+        if (has(t, "pm", "மாலை", "இரவு", "night") && hour < 12) {
+            hour += 12;
+        }
+        if (hour > 23 || minute > 59) {
+            reply("Alarm நேரம் சரியா சொல்லுங்க Jack sir. உதாரணம்: alarm 7 mani.");
+            return;
+        }
+        try {
+            Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+            i.putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour);
+            i.putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute);
+            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "Milk Jarvis");
+            i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false);
+            startActivity(i);
+            reply(String.format(Locale.US, "Alarm %d:%02d வச்சுட்டேன் Jack sir.",
+                    hour, minute));
+        } catch (Exception e) {
+            reply("Alarm வைக்க முடியல Jack sir.");
+        }
     }
 
     private void openApp(String name, String pkg, String fallbackUrl) {

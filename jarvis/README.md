@@ -13,3 +13,7 @@ Build: GitHub Actions workflow "Build Jarvis APK" -> artifact
 
 Limits: cannot answer incoming calls; voice recognition may need Google
 services/internet; bubble needs overlay ("display over other apps") permission.
+
+v1 also: torch on/off, volume full/up/down/mute, selfie with spoken
+3-2-1 countdown then front camera opens (tap shutter; auto-capture later),
+alarm by voice (alarm 7 mani), optional "Jarvis"/"Milk" command prefix.
