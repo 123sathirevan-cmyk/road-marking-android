@@ -89,7 +89,7 @@ public class Commands {
     // ---- v5: wake word is "Jack" only (Ultron/Milk/Jarvis removed) ----
     // Word-boundary + leading position only: "Jack" / "ஜாக்" / "Jack call Vijay"
     // wake; "Jack" inside command text ("call Jack", "message Jack hi",
-    // own reply "சொல்லு Jack செல்லம்") must NOT false-trigger.
+    // own reply "சொல்லு Jack") must NOT false-trigger.
     static final String[] WAKE={"jack"};
     public static boolean containsWake(String raw){
         String n=normalize(raw);

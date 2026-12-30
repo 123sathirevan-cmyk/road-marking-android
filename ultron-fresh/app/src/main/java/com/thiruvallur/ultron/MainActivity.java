@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         if(tts.setVoice(v)==TextToSpeech.SUCCESS){
             voiceLine.setText("குரல்: Tamil "+(Commands.voiceScore(v.getName())>0?"♀ ":"")+"✓ "+v.getName());
             getSharedPreferences("u",0).edit().putString("voice",v.getName()).apply();}
-        if(sample)say("சொல்லு Jack செல்லம், இந்த குரல் நல்லா இருக்கா?");}
+        if(sample)say("சொல்லு Jack, இந்த குரல் நல்லா இருக்கா?");}
     void cycleVoice(){if(taVoices.isEmpty()){say("Tamil குரல் இல்ல Jack");return;}
         voiceIdx=(voiceIdx+1)%taVoices.size();applyVoice(true);}
     void muteBeep(){try{AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);

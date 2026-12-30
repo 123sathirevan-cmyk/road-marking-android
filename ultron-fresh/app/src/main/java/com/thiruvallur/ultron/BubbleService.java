@@ -3,7 +3,7 @@ import android.app.*; import android.content.*; import android.content.pm.Servic
 import android.graphics.PixelFormat; import android.media.AudioManager; import android.os.*; import android.provider.Settings;
 import android.speech.*; import android.speech.tts.*; import android.view.*; import android.widget.Toast;
 import java.util.*;
-// Bubble + wake word. Wake flow: hear "Jack" (leading word only) -> speak "சொல்லு Jack செல்லம்" ->
+// Bubble + wake word. Wake flow: hear "Jack" (leading word only) -> speak "சொல்லு Jack" ->
 // open MainActivity listening once (same stable command path) -> back to wake listening.
 // No continuous command loop here; that caused regressions in the old app.
 public class BubbleService extends Service {
@@ -209,7 +209,7 @@ public class BubbleService extends Service {
         waking=true;
         if(orb!=null)orb.setState(2);
         unmuteBeep();
-        if(ttsReady)tts.speak("சொல்லு Jack செல்லம்",TextToSpeech.QUEUE_FLUSH,null,"wake1");
+        if(ttsReady)tts.speak("சொல்லு Jack",TextToSpeech.QUEUE_FLUSH,null,"wake1");
         else{waking=false;openListen(null);}
         // safety: if TTS callback never comes, open anyway
         handler.postDelayed(()->{if(waking){waking=false;openListen(null);}},3500);

@@ -47,7 +47,7 @@ public class TestParse{
   eq(Commands.containsWake("மில்க்"),false,"no wake tamil milk");
   // false triggers: Jack inside command text / own reply
   eq(Commands.containsWake("call Jack"),false,"no false call jack");
-  eq(Commands.containsWake("சொல்லு Jack செல்லம்"),false,"no false own reply");
+  eq(Commands.containsWake("சொல்லு Jack"),false,"no false own reply");
   eq(Commands.containsWake("WhatsApp-la Jack hi message pannu"),false,"no false msg jack");
   eq(Commands.containsWake("jacket open pannu"),false,"no false jacket");
   eq(Commands.stripWake("Jack call Santhanam anna"),"call santhanam anna","wake+cmd");
