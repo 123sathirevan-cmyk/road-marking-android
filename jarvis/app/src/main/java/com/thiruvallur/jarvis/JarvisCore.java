@@ -100,6 +100,9 @@ public class JarvisCore {
     private String pendingPrompt = null; // chip prompt awaiting spoken parameter
     private String lastPartialText = "";
     private int partialSeq = 0;
+    private long partialKeywordSinceMs = 0;
+    private String pendingPartialText = "";
+    private String lastRoute = "";
     private List<ContactMatch> pendingMatches = null;
     private String pendingKind = "call";
     private String pendingMessage = "";
@@ -132,17 +135,24 @@ public class JarvisCore {
     }
 
     public boolean continuousEnabled() {
-        // v5: screenshot showed OFF though default is ON (stale pref). Force ON once
-        // on upgrade; after that Jack's toggle choice persists.
-        if (!prefs().getBoolean("continuous_v5_default", false)) {
-            prefs().edit().putBoolean(KEY_CONTINUOUS, true)
-                    .putBoolean("continuous_v5_default", true).apply();
+        // v8 simplify back toward v1 (Jack: v1 worked, updates worse):
+        // continuous loop OFF by default once; tap mic -> listen once ->
+        // execute -> speak -> ready. Jack can toggle ON if he wants.
+        if (!prefs().getBoolean("simple_v8_default", false)) {
+            prefs().edit().putBoolean(KEY_CONTINUOUS, false)
+                    .putBoolean(KEY_WAKE, false)
+                    .putBoolean("simple_v8_default", true).apply();
         }
-        return prefs().getBoolean(KEY_CONTINUOUS, true);
+        return prefs().getBoolean(KEY_CONTINUOUS, false);
     }
 
     public boolean wakeEnabled() {
-        return prefs().getBoolean(KEY_WAKE, true);
+        if (!prefs().getBoolean("simple_v8_default", false)) {
+            prefs().edit().putBoolean(KEY_CONTINUOUS, false)
+                    .putBoolean(KEY_WAKE, false)
+                    .putBoolean("simple_v8_default", true).apply();
+        }
+        return prefs().getBoolean(KEY_WAKE, false);
     }
 
     // ---------- UI callbacks ----------
@@ -416,8 +426,15 @@ public class JarvisCore {
     }
 
     private void reply(String text) {
-        if (listener != null) listener.onReply(text);
+        if (listener != null) listener.onReply(text
+                + (lastRoute.isEmpty() ? "" : "\nசெய்தது: route=" + lastRoute));
         speak(text);
+    }
+
+    private void actionDebug(String text) {
+        if (listener != null) listener.onReply(text
+                + (lastRoute.isEmpty() || text.contains("route=")
+                        ? "" : " (route=" + lastRoute + ")"));
     }
 
     private void afterSpeaking() {
@@ -486,10 +503,9 @@ public class JarvisCore {
             if (listener != null) {
                 listener.onReply("வணக்கம் Jack, நான் " + ASSISTANT_NAME + ", என்ன செய்யணும்?");
             }
-            speak("வணக்கம் Jack, நான் " + ASSISTANT_NAME + ", என்ன செய்யணும்?");
-        } else {
-            listen();
+            // v8: no greeting speech blocking first command (v1 flow).
         }
+        listen();
     }
 
     /** Service: background wake-word listening. */
@@ -652,6 +668,30 @@ public class JarvisCore {
         }, delayMs);
     }
 
+    private boolean isClearPartialCommand(String text) {
+        String n = normalizeCommand(text);
+        return isWhatsAppCommand(n) || isSmsCommand(n) || matchAppKey(n) != null;
+    }
+
+    private void schedulePendingPartialExecute(long delayMs) {
+        if (pendingPartialText.isEmpty()
+                || !isClearPartialCommand(pendingPartialText)) return;
+        final int pseq = ++partialSeq;
+        main.postDelayed(() -> {
+            if (pseq != partialSeq || shutdown || suspended) return;
+            if (mode != MODE_COMMAND || pendingPartialText.isEmpty()) return;
+            String pt = pendingPartialText;
+            pendingPartialText = "";
+            partialKeywordSinceMs = 0;
+            partialSeq++;
+            cancelListening();
+            if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            isSpeaking = false;
+            heard("கேட்டது: " + pt + " (partial)");
+            executeCommand(pt, true);
+        }, delayMs);
+    }
+
     private final RecognitionListener recognitionListener = new RecognitionListener() {
         @Override public void onReadyForSpeech(Bundle params) {
             if (mode == MODE_COMMAND) {
@@ -664,7 +704,10 @@ public class JarvisCore {
         @Override public void onBufferReceived(byte[] buffer) { }
         @Override public void onEndOfSpeech() {
             listenSeq++;
-            if (mode == MODE_COMMAND) status("புரிஞ்சுக்குறேன்...");
+            if (mode == MODE_COMMAND) {
+                status("புரிஞ்சுக்குறேன்...");
+                schedulePendingPartialExecute(900);
+            }
         }
         @Override public void onError(int error) {
             listenSeq++;
@@ -673,6 +716,17 @@ public class JarvisCore {
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 if (listener != null) listener.onNeedPermissions();
                 status("Mic permission தேவை Jack");
+                return;
+            }
+            if (mode == MODE_COMMAND && !pendingPartialText.isEmpty()
+                    && isClearPartialCommand(pendingPartialText)) {
+                String pt = pendingPartialText;
+                pendingPartialText = "";
+                partialKeywordSinceMs = 0;
+                partialSeq++;
+                consecutiveErrors = 0;
+                heard("கேட்டது: " + pt + " (partial)");
+                executeCommand(pt, true);
                 return;
             }
             consecutiveErrors++;
@@ -705,6 +759,8 @@ public class JarvisCore {
         @Override public void onResults(Bundle results) {
             listenSeq++;
             partialSeq++; // cancel partial-silence execution, final wins
+            pendingPartialText = "";
+            partialKeywordSinceMs = 0;
             isListening = false;
             ArrayList<String> matches = results.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
@@ -755,25 +811,39 @@ public class JarvisCore {
                 String best = pickBestAlternative(matches);
                 if (best.isEmpty()) best = text.trim();
                 heard("கேக்குறேன்: " + best);
+                boolean clear = isClearPartialCommand(best);
+                if (!clear) {
+                    // Not a clear app/message command yet; do not arm timer.
+                    lastPartialText = best;
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (partialKeywordSinceMs == 0) partialKeywordSinceMs = now;
+                boolean changed = !best.equals(lastPartialText);
                 lastPartialText = best;
+                pendingPartialText = best;
+                // Repeated identical partials must NOT reset the timer
+                // (v7 bug: recognizer kept re-sending partials, 2.2s timer
+                // never fired, status stayed "listening" forever).
+                // Execute 1.4s after last change, but no later than 3s
+                // after the first clear keyword partial.
+                long deadline = Math.min(now + (changed ? 1400 : 700),
+                        partialKeywordSinceMs + 3000);
+                long delay = Math.max(250, deadline - now);
                 final int pseq = ++partialSeq;
-                final String partialText = best;
-                // If final result never comes (stuck recognizer), execute a
-                // clear app/message partial after short silence.
                 main.postDelayed(() -> {
                     if (pseq != partialSeq || shutdown || suspended) return;
-                    if (mode != MODE_COMMAND || !partialText.equals(lastPartialText)) return;
-                    String n = normalizeCommand(partialText);
-                    if (isWhatsAppCommand(n) || isSmsCommand(n)
-                            || matchAppKey(n) != null) {
-                        partialSeq++;
-                        cancelListening();
-                        if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
-                        isSpeaking = false;
-                        heard("கேட்டது: " + partialText + " (partial)");
-                        executeCommand(partialText, true);
-                    }
-                }, 2200);
+                    if (mode != MODE_COMMAND || pendingPartialText.isEmpty()) return;
+                    String pt = pendingPartialText;
+                    pendingPartialText = "";
+                    partialKeywordSinceMs = 0;
+                    partialSeq++;
+                    cancelListening();
+                    if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+                    isSpeaking = false;
+                    heard("கேட்டது: " + pt + " (partial)");
+                    executeCommand(pt, true);
+                }, delay);
             }
         }
         @Override public void onEvent(int eventType, Bundle params) { }
@@ -980,27 +1050,34 @@ public class JarvisCore {
         for (String[] pair : map) t = t.replace(pair[0], pair[1]);
         t = t.replaceAll("\\bwhatsap\\b", "whatsapp").replace("whatsappp", "whatsapp");
         t = t.replaceAll("[.,!?;:]+", " ").replaceAll("\\s+", " ").trim();
-        // Strip wake words anywhere EXCEPT when followed by "ku" (contact name,
-        // e.g. "milk ku hi message pannu" — Milk is the contact here).
-        t = t.replaceAll("(^|\\s)(hey\\s+)?(ultron|jarvis|milk|friday)(?!\\s+ku\\b)(?=$|\\s)", " ")
-                .replaceAll("\\s+", " ").trim();
+        // Strip wake words EXCEPT contact names in message commands:
+        // "whatsapp la milk hi message pannu" (no -ku suffix) — Milk is the
+        // contact, not a wake word (v7 stripped it, parse returned null).
+        // In message commands only a leading wake word is stripped.
+        if (t.contains("message")) {
+            t = t.replaceFirst("^(hey\\s+)?(ultron|jarvis|friday)(\\s+|$)", " ")
+                    .replaceAll("\\s+", " ").trim();
+        } else {
+            t = t.replaceAll("(^|\\s)(hey\\s+)?(ultron|jarvis|milk|friday)(?!\\s+ku\\b)(?=$|\\s)", " ")
+                    .replaceAll("\\s+", " ").trim();
+        }
         return t;
     }
 
     /** App key if an app name appears anywhere in normalized text, else null. */
     public static String matchAppKey(String normalized) {
         String[][] apps = {
-            {"instagram", "instagram", "insta"},
-            {"youtube", "youtube"},
-            {"whatsapp", "whatsapp"},
-            {"playstore", "play store", "playstore"},
-            {"chrome", "chrome", "browser"},
-            {"gmail", "gmail"},
-            {"drive", "drive"},
-            {"maps", "maps"},
-            {"calculator", "calculator"},
-            {"settings", "settings"},
-            {"camera", "camera"},
+            {"instagram", "instagram", "insta", "இன்ஸ்டாகிராம்", "இன்ஸ்டகிராம்"},
+            {"youtube", "youtube", "யூடியூப்", "யூட்யூப்"},
+            {"whatsapp", "whatsapp", "வாட்ஸ்அப்", "வாட்ஸாப்", "வாட்சப்", "வாட்ஸ்ஆப்"},
+            {"playstore", "play store", "playstore", "பிளேஸ்டோர்"},
+            {"chrome", "chrome", "browser", "குரோம்"},
+            {"gmail", "gmail", "ஜிமெயில்"},
+            {"drive", "drive", "டிரைவ்"},
+            {"maps", "maps", "மேப்ஸ்"},
+            {"calculator", "calculator", "கால்குலேட்டர்"},
+            {"settings", "settings", "செட்டிங்ஸ்"},
+            {"camera", "camera", "கேமரா"},
         };
         String sq = squash(normalized);
         for (String[] app : apps) {
@@ -1068,6 +1145,8 @@ public class JarvisCore {
         String heardText = raw == null ? "" : raw.trim();
         if (!heardAlreadyShown) heard("கேட்டது: " + heardText);
         String t = normalizeCommand(heardText);
+        lastRoute = routeFor(heardText);
+        actionDebug("செய்தது: route=" + lastRoute);
         // FIRST: WhatsApp / SMS (before help/example/app-open branches)
         if (isWhatsAppCommand(t)) { handleMessageCommand(t, "whatsapp"); return; }
         if (isSmsCommand(t)) { handleMessageCommand(t, "sms"); return; }
@@ -1440,7 +1519,11 @@ public class JarvisCore {
                 rest.append(w).append(' ');
             }
             String[] rt = rest.toString().trim().split("\\s+");
-            if (rt.length < 3) return null;
+            if (rt.length < 2) return null;
+            if (rt.length == 2) {
+                // "whatsapp la milk hi message pannu" -> [milk, hi]
+                return new String[]{rt[0], rt[1]};
+            }
             name = rt[0] + " " + rt[1];
             StringBuilder mb = new StringBuilder();
             for (int i = 2; i < rt.length; i++) if (!rt[i].equals("nu")) mb.append(rt[i]).append(' ');

@@ -177,6 +177,7 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.TRANSPARENT);
         LinearLayout root = new LinearLayout(this);
+        root.setBackgroundColor(Color.parseColor("#B304121F"));
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setPadding(dp(22), dp(28), dp(22), dp(28));

@@ -16,7 +16,7 @@ import java.util.Random;
  * while listening, cyan/blue pulse while speaking. Pauses when detached.
  */
 public class LinesView extends View {
-    private static final int COUNT = 80;
+    private static final int COUNT = 46;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random(7);
@@ -109,8 +109,8 @@ public class LinesView extends View {
         paint.setColor(Color.parseColor("#04121F"));
         canvas.drawRect(0, 0, w, h, paint);
 
-        int baseAlpha = state == OrbView.STATE_IDLE ? 150
-                : state == OrbView.STATE_LISTENING ? 255 : 255;
+        int baseAlpha = state == OrbView.STATE_IDLE ? 70
+                : state == OrbView.STATE_LISTENING ? 130 : 120;
         String[] colors;
         if (state == OrbView.STATE_LISTENING) {
             colors = new String[]{"#3DFF88", "#00E5FF", "#7DF9FF"};
@@ -126,21 +126,24 @@ public class LinesView extends View {
             float sy = y[i] * h;
             float ex = sx - len[i] * w;
             float ey = sy - drift[i] * len[i] * h * 0.6f;
-            float pulse = state == OrbView.STATE_SPEAKING
+            float centerFade = 1f;
+            float yFrac = h == 0 ? 0 : sy / h;
+            if (yFrac > 0.30f && yFrac < 0.92f) centerFade = 0.35f;
+            float pulse = centerFade * (state == OrbView.STATE_SPEAKING
                     ? 0.75f + 0.25f * (float) Math.sin(phase * 3 + i)
-                    : 1f;
+                    : 1f);
             // glow pass
             paint.setColor(Color.parseColor(colors[i % colors.length]));
-            paint.setAlpha((int) (baseAlpha * 0.45f * pulse));
-            paint.setStrokeWidth(11f);
+            paint.setAlpha((int) (baseAlpha * 0.35f * pulse));
+            paint.setStrokeWidth(6f);
             canvas.drawLine(ex, ey, sx, sy, paint);
             // bright core, fading tail simulated with shorter segment
             paint.setAlpha((int) (baseAlpha * pulse));
-            paint.setStrokeWidth(3.4f);
+            paint.setStrokeWidth(2f);
             canvas.drawLine(ex + (sx - ex) * 0.45f, ey + (sy - ey) * 0.45f, sx, sy, paint);
             // head dot
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(sx, sy, 4f, paint);
+            canvas.drawCircle(sx, sy, 2.5f, paint);
             paint.setStyle(Paint.Style.STROKE);
         }
     }
