@@ -86,6 +86,8 @@ public class JarvisCore {
     private boolean torchOn = false;
     private boolean shutdown = false;
     private boolean suspended = false;
+    private int listenSeq = 0;
+    private boolean externalAppOpened = false;
 
     private List<ContactMatch> pendingMatches = null;
 
@@ -401,6 +403,21 @@ public class JarvisCore {
 
     private void afterSpeaking() {
         if (shutdown || suspended) return;
+        if (externalAppOpened) {
+            externalAppOpened = false;
+            if (wakeActive && !activityMode) {
+                mode = MODE_WAKE;
+                status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+                orb(OrbView.STATE_IDLE);
+                main.postDelayed(this::listen, 600);
+            } else {
+                mode = MODE_IDLE;
+                commandLoopActive = false;
+                status("Ready Jack. Mic / bubble தட்டி பேசுங்க.");
+                orb(OrbView.STATE_IDLE);
+            }
+            return;
+        }
         if (mode == MODE_COMMAND) {
             if (activityMode && commandLoopActive && continuousEnabled()) {
                 main.postDelayed(this::listen, 350);
@@ -541,6 +558,7 @@ public class JarvisCore {
     }
 
     private void cancelListening() {
+        listenSeq++; // invalidate watchdog
         isListening = false;
         if (recognizer != null) {
             try { recognizer.cancel(); } catch (Exception ignored) { }
@@ -579,6 +597,16 @@ public class JarvisCore {
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500);
         try {
             isListening = true;
+            final int seq = ++listenSeq;
+            // Watchdog: if recognizer never calls back, restart instead of sticking.
+            main.postDelayed(() -> {
+                if (seq == listenSeq && isListening && !shutdown && !suspended
+                        && mode != MODE_IDLE && !isSpeaking) {
+                    status("மறுபடி கேக்குறேன் Jack...");
+                    cancelListening();
+                    scheduleRestart(500);
+                }
+            }, 12000);
             recognizer.startListening(intent);
             if (mode == MODE_COMMAND) {
                 status("\uD83D\uDFE2 கேக்குறேன் Jack, பேசுங்க...");
@@ -608,9 +636,11 @@ public class JarvisCore {
         @Override public void onRmsChanged(float rmsdB) { }
         @Override public void onBufferReceived(byte[] buffer) { }
         @Override public void onEndOfSpeech() {
+            listenSeq++;
             if (mode == MODE_COMMAND) status("புரிஞ்சுக்குறேன்...");
         }
         @Override public void onError(int error) {
+            listenSeq++;
             isListening = false;
             if (shutdown || mode == MODE_IDLE || isSpeaking) return;
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
@@ -652,6 +682,7 @@ public class JarvisCore {
             }
         }
         @Override public void onResults(Bundle results) {
+            listenSeq++;
             isListening = false;
             ArrayList<String> matches = results.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
@@ -753,14 +784,90 @@ public class JarvisCore {
         handleCommand(text);
     }
 
+
+    /** Normalize heard text: Tamil transliterations -> canonical English tokens. */
+    public static String normalizeCommand(String raw) {
+        if (raw == null) return "";
+        String t = raw.toLowerCase(Locale.ROOT).trim();
+        String[][] map = {
+            {"இன்ஸ்டாகிராம்", "instagram"}, {"இன்ஸ்டகிராம்", "instagram"},
+            {"இன்ஸ்டாக்ராம்", "instagram"}, {"இன்ஸ்டா", "instagram"},
+            {"யூடியூப்", "youtube"}, {"யூட்யூப்", "youtube"}, {"யூ டியூப்", "youtube"},
+            {"வாட்ஸ்அப்", "whatsapp"}, {"வாட்சப்", "whatsapp"}, {"வாட்ஸாப்", "whatsapp"},
+            {"குரோம்", "chrome"}, {"கேமரா", "camera"},
+            {"செட்டிங்ஸ்", "settings"}, {"செட்டிங்", "settings"},
+            {"மேப்ஸ்", "maps"}, {"மேப்", "maps"},
+            {"ஜிமெயில்", "gmail"}, {"ஜிமெய்ல்", "gmail"},
+            {"டிரைவ்", "drive"}, {"பிளே ஸ்டோர்", "play store"},
+            {"ப்ளே ஸ்டோர்", "play store"}, {"பிளேஸ்டோர்", "play store"},
+            {"கால்குலேட்டர்", "calculator"}, {"கடிகாரம்", "clock"},
+            {"டார்ச்", "torch"}, {"செல்ஃபி", "selfie"}, {"செல்பி", "selfie"},
+            {"அலாரம்", "alarm"}, {"ஓபன்", "open"}, {"திற", "open"},
+            {"ஜார்விஸ்", "jarvis"}, {"ஜார்விஸ", "jarvis"},
+            {"மில்க்", "milk"}, {"மில்க", "milk"},
+        };
+        for (String[] pair : map) t = t.replace(pair[0], pair[1]);
+        t = t.replaceAll("[.,!?;:]+", " ").replaceAll("\\s+", " ").trim();
+        // strip wake words anywhere (never a contact/app)
+        t = t.replaceAll("(^|\\s)(hey\\s+)?(jarvis|milk)(?=$|\\s)", " ")
+                .replaceAll("\\s+", " ").trim();
+        return t;
+    }
+
+    /** App key if an app name appears anywhere in normalized text, else null. */
+    public static String matchAppKey(String normalized) {
+        String[][] apps = {
+            {"instagram", "instagram", "insta"},
+            {"youtube", "youtube"},
+            {"whatsapp", "whatsapp"},
+            {"playstore", "play store", "playstore"},
+            {"chrome", "chrome", "browser"},
+            {"gmail", "gmail"},
+            {"drive", "drive"},
+            {"maps", "maps"},
+            {"calculator", "calculator"},
+            {"settings", "settings"},
+            {"camera", "camera"},
+        };
+        for (String[] app : apps) {
+            for (int i = 1; i < app.length; i++) {
+                if (normalized.contains(app[i])) return app[0];
+            }
+        }
+        return null;
+    }
+
+    private boolean openAppByKey(String key) {
+        switch (key) {
+            case "instagram": openApp("Instagram", "com.instagram.android", "https://www.instagram.com"); return true;
+            case "youtube": openApp("YouTube", "com.google.android.youtube", "https://www.youtube.com"); return true;
+            case "whatsapp": openApp("WhatsApp", "com.whatsapp", "https://www.whatsapp.com"); return true;
+            case "chrome": openApp("Chrome", "com.android.chrome", "https://www.google.com"); return true;
+            case "playstore": openApp("Play Store", "com.android.vending", "https://play.google.com/store"); return true;
+            case "maps": openApp("Maps", "com.google.android.apps.maps", "https://maps.google.com"); return true;
+            case "gmail": openApp("Gmail", "com.google.android.gm", "https://mail.google.com"); return true;
+            case "drive": openApp("Drive", "com.google.android.apps.docs", "https://drive.google.com"); return true;
+            case "calculator": openApp("Calculator", "com.google.android.calculator", null); return true;
+            case "settings": launchExternal(new Intent(Settings.ACTION_SETTINGS), "Settings"); return true;
+            case "camera": launchExternal(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), "Camera"); return true;
+            default: return false;
+        }
+    }
+
+    /** Tappable test buttons in MainActivity. */
+    public void testAction(String key) {
+        heard("கேட்டது: (button) " + key);
+        if ("torch".equals(key)) {
+            setTorch(!torchOn);
+        } else {
+            openAppByKey(key);
+        }
+    }
+
     public void handleCommand(String raw) {
         String heardText = raw == null ? "" : raw.trim();
         heard("கேட்டது: " + heardText);
-        String t = heardText.toLowerCase(Locale.ROOT);
-        t = t.replaceFirst("^(hey\\s+)?(jarvis|milk|ஜார்விஸ்|மில்க்|ஜார்விஸ|மில்க)[,\\s]+", "");
-        // Mishears like "கால் மில்க்" / "call milk": wake name is never a contact.
-        t = t.replaceAll("(^|[\\s,])(jarvis|milk|ஜார்விஸ்|மில்க்|ஜார்விஸ|மில்க)(?=$|[\\s,])", "$1")
-                .replaceAll("\\s+", " ").trim();
+        String t = normalizeCommand(heardText);
 
         if (has(t, "bubble off", "bubble close", "பபுள் ஆஃப்", "வட்டம் மூடு")) {
             commandLoopActive = false;
@@ -782,7 +889,15 @@ public class JarvisCore {
             reply("Bubble ON பண்றேன் Jack.");
             return;
         }
-        if (has(t, "youtube", "யூடியூப்", "யூட்யூப்")) {
+        if (has(t, "selfie", "photo edu", "போட்டோ எடு")) {
+            doSelfieCountdown();
+            return;
+        }
+        String appKey = matchAppKey(t);
+        if (appKey != null && openAppByKey(appKey)) {
+            return;
+        }
+        if (has(t, "youtube")) {
             openApp("YouTube", "com.google.android.youtube", "https://www.youtube.com");
             return;
         }
@@ -808,10 +923,7 @@ public class JarvisCore {
         }
         if (has(t, "camera", "கேமரா")) {
             try {
-                Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                reply("Camera திறந்துட்டேன் Jack.");
+                launchExternal(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), "Camera");
             } catch (Exception e) {
                 reply("Camera திறக்க முடியல Jack.");
             }
@@ -819,10 +931,7 @@ public class JarvisCore {
         }
         if (has(t, "settings", "செட்டிங்ஸ்")) {
             try {
-                Intent i = new Intent(Settings.ACTION_SETTINGS);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                reply("Settings திறந்துட்டேன் Jack.");
+                launchExternal(new Intent(Settings.ACTION_SETTINGS), "Settings");
             } catch (Exception e) {
                 reply("Settings திறக்க முடியல Jack.");
             }
@@ -995,27 +1104,47 @@ public class JarvisCore {
         }
     }
 
-    private void openApp(String name, String pkg, String fallbackUrl) {
+    /** Launch another app without the listening loop stealing focus back. */
+    private boolean launchExternal(Intent intent, String name) {
+        cancelListening();
+        if (tts != null) {
+            try { tts.stop(); } catch (Exception ignored) { }
+        }
+        isSpeaking = false;
+        commandLoopActive = false;
+        followUpsLeft = 0;
+        externalAppOpened = true;
         try {
-            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(launch);
-                reply(name + " திறந்துட்டேன் Jack.");
-                return;
-            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            ctx.startActivity(intent);
+            if (listener != null) listener.onReply("செய்தது: " + name + " திறந்துட்டேன் Jack.");
+            status("✅ " + name + " திறந்துட்டேன் Jack");
+            speak(name + " திறந்துட்டேன் Jack.");
+            return true;
+        } catch (Exception e) {
+            externalAppOpened = false;
+            if (listener != null) listener.onReply("செய்தது: " + name + " திறக்க முடியல Jack.");
+            reply(name + " திறக்க முடியல Jack.");
+            return false;
+        }
+    }
+
+    private void openApp(String name, String pkg, String fallbackUrl) {
+        Intent launch = null;
+        try {
+            launch = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
         } catch (Exception ignored) {
         }
-        if (fallbackUrl != null) {
-            try {
-                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                reply(name + " browser-ல திறந்துட்டேன் Jack.");
-                return;
-            } catch (Exception ignored) {
-            }
+        if (launch != null) {
+            launchExternal(launch, name);
+            return;
         }
+        if (fallbackUrl != null) {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl));
+            if (launchExternal(i, name)) return;
+        }
+        if (listener != null) listener.onReply("செய்தது: " + name + " app இந்த phone-ல இல்ல Jack.");
         reply(name + " app இந்த phone-ல இல்ல Jack.");
     }
 
@@ -1028,7 +1157,8 @@ public class JarvisCore {
             }
             cm.setTorchMode(cm.getCameraIdList()[0], on);
             torchOn = on;
-            reply(on ? "Torch ON Jack." : "Torch OFF Jack.");
+            if (listener != null) listener.onReply(on ? "செய்தது: Torch ON Jack." : "செய்தது: Torch OFF Jack.");
+            speak(on ? "Torch ON Jack." : "Torch OFF Jack.");
         } catch (CameraAccessException | IllegalArgumentException e) {
             reply("Torch மாத்த முடியல Jack.");
         }

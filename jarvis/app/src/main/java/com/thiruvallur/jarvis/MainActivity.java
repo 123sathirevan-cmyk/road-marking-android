@@ -204,6 +204,22 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         mic.setOnClickListener(v -> core.toggleCommandMode());
         root.addView(mic);
 
+        LinearLayout testRow = new LinearLayout(this);
+        testRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] tests = {{"📷 Instagram", "instagram"}, {"▶ YouTube", "youtube"}, {"🔦 Torch", "torch"}};
+        for (String[] test : tests) {
+            Button tb = makeButton(test[0]);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, dp(56), 1f);
+            tlp.setMargins(dp(3), dp(6), dp(3), dp(6));
+            tb.setLayoutParams(tlp);
+            tb.setTextSize(14);
+            final String key = test[1];
+            tb.setOnClickListener(v -> core.testAction(key));
+            testRow.addView(tb);
+        }
+        root.addView(testRow);
+
         continuousBtn = makeButton("");
         continuousBtn.setOnClickListener(v -> {
             boolean now = !core.continuousEnabled();
