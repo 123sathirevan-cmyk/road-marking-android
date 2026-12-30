@@ -92,7 +92,8 @@ public class MainActivity extends Activity {
         String err=getSharedPreferences("u",0).getString("bubbleError","");
         bubbleLine.setText("Bubble: "+(BubbleService.running?"ON ✓":"OFF")
             +"  |  மேல காட்டு permission: "+(overlay?"✓":"✗")
-            +(err!=null&&!err.isEmpty()?"  |  error: "+err:""));
+            +(err!=null&&!err.isEmpty()?"  |  error: "+err:"")
+            +"\nWake mic: "+getSharedPreferences("u",0).getString("wakeMode","-"));
         if(err!=null&&!err.isEmpty()&&!BubbleService.running)
             action.setText("செய்தது: bubble error "+err);}
     protected void onResume(){super.onResume();BubbleService.activityForeground=true;

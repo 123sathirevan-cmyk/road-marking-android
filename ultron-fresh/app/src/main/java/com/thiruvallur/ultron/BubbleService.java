@@ -1,6 +1,6 @@
 package com.thiruvallur.ultron;
 import android.app.*; import android.content.*; import android.content.pm.ServiceInfo;
-import android.graphics.PixelFormat; import android.media.AudioManager; import android.os.*; import android.provider.Settings;
+import android.graphics.PixelFormat; import android.media.*; import android.os.*; import android.provider.Settings;
 import android.speech.*; import android.speech.tts.*; import android.view.*; import android.widget.Toast;
 import java.util.*;
 // Bubble + wake word. Wake flow: hear "Jack" (leading word only) -> speak "சொல்லு Jack" ->
@@ -18,6 +18,14 @@ public class BubbleService extends Service {
     private Runnable restartWake, pendingWakeCheck;
     private String pendingWakeHeard="";
     private AudioManager audio; private boolean beepMuted=false;
+    // VAD wake architecture (v7): AudioRecord captures CONTINUOUSLY (steady mic
+    // indicator, no on/off cycling) and a low-CPU energy VAD watches for speech.
+    // Only when speech energy is detected do we hand the mic to SpeechRecognizer
+    // briefly to check for "Jack" / a command. If AudioRecord fails, fall back
+    // to the v6 recognizer-loop.
+    private AudioRecord vadRec; private Thread vadThread;
+    private volatile boolean vadRunning=false, vadFallback=false, checkingSpeech=false;
+    public static volatile String wakeMode="";
     public IBinder onBind(Intent i){return null;}
     void saveError(String e){getSharedPreferences("u",0).edit().putString("bubbleError",e).apply();}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
@@ -125,10 +133,72 @@ public class BubbleService extends Service {
         try{if(audio!=null)audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
             AudioManager.ADJUST_UNMUTE,0);}catch(Exception ignored){}}
     void startWake(){
-        if(!running||!wakeOn()||waking||sessionActive)return;
+        if(!running||!wakeOn()||waking||sessionActive||vadRunning)return;
         if(activityForeground||activityListening){scheduleWake(1200);return;} // MainActivity owns mic
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 !=android.content.pm.PackageManager.PERMISSION_GRANTED){scheduleWake(5000);return;}
+        if(!vadFallback&&startVad())return; // continuous capture; recognizer only on speech
+        startRecognizerWake();
+    }
+    // Continuous AudioRecord + adaptive energy VAD. Mic indicator stays steady
+    // ON (no tak-tak cycling). On speech onset, hand mic to recognizer check.
+    boolean startVad(){
+        try{
+            int sr=16000;
+            int min=AudioRecord.getMinBufferSize(sr,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+            if(min<=0)throw new Exception("no buffer");
+            vadRec=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,sr,
+                AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,sr));
+            if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
+            vadRec.startRecording();
+            if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new Exception("not recording");
+            vadRunning=true; wakeMode="VAD continuous mic ✓";
+            getSharedPreferences("u",0).edit().putString("wakeMode",wakeMode).apply();
+            if(orb!=null)orb.setState(1);
+            vadThread=new Thread(()->{
+                short[] buf=new short[320]; // 20ms frames @16k
+                double noise=300; int loud=0;
+                while(vadRunning){
+                    int n;
+                    try{n=vadRec.read(buf,0,buf.length);}catch(Exception e){break;}
+                    if(n<=0){try{Thread.sleep(20);}catch(Exception ignored){}continue;}
+                    double sum=0; for(int i=0;i<n;i++)sum+=(double)buf[i]*buf[i];
+                    double rms=Math.sqrt(sum/n);
+                    // adaptive noise floor (slow rise, fast fall)
+                    if(rms<noise)noise=noise*0.95+rms*0.05;
+                    else noise=noise*0.999+rms*0.001;
+                    double thresh=Math.max(900,noise*3.5);
+                    if(rms>thresh){if(++loud>=3){ // ~60ms sustained speech
+                        loud=0;
+                        handler.post(this::onSpeechEnergy);
+                        break; // thread ends; recognizer check takes mic
+                    }}else loud=0;
+                }
+            },"ultron-vad");
+            vadThread.setDaemon(true); vadThread.start();
+            return true;
+        }catch(Exception e){
+            vadFallback=true; wakeMode="Recognizer loop (VAD fallback)";
+            getSharedPreferences("u",0).edit().putString("wakeMode",wakeMode).apply();
+            stopVadCapture(); return false;
+        }
+    }
+    void stopVadCapture(){
+        vadRunning=false;
+        if(vadRec!=null){try{vadRec.stop();}catch(Exception ignored){}
+            try{vadRec.release();}catch(Exception ignored){} vadRec=null;}
+    }
+    // Speech energy heard while in wake mode: briefly check with recognizer.
+    // Jack may say "Jack" then command, or "Jack call Vijay" in one breath;
+    // recognizer may catch the tail, so a known command also counts as wake.
+    void onSpeechEnergy(){
+        stopVadCapture();
+        if(!running||!wakeOn()||waking||activityForeground||activityListening){scheduleWake(800);return;}
+        if(audio!=null&&audio.getMode()!=AudioManager.MODE_NORMAL){scheduleWake(3000);return;} // in a call
+        checkingSpeech=true;
+        startRecognizerWake();
+    }
+    void startRecognizerWake(){
         if(!SpeechRecognizer.isRecognitionAvailable(this))return;
         try{
             // Reuse ONE recognizer instance; destroy/recreate each cycle was a
@@ -145,6 +215,7 @@ public class BubbleService extends Service {
                 public void onError(int e){
                     sessionActive=false; wakeListening=false;
                     if(waking)return;
+                    if(checkingSpeech){checkingSpeech=false;scheduleWake(150);return;} // back to VAD
                     // Orb stays in listening state across restarts (no flicker).
                     // Silence/no-match = normal cycle: restart almost instantly.
                     // Only repeated hard errors back off, capped at 2s.
@@ -158,8 +229,13 @@ public class BubbleService extends Service {
                 public void onResults(Bundle r){
                     sessionActive=false; wakeListening=false;
                     ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    boolean wasChecking=checkingSpeech; checkingSpeech=false;
                     if(m!=null)for(String alt:m)if(checkWake(alt))return;
-                    errorStreak=0; scheduleWake(80); // instant next session
+                    // VAD triggered on "Jack ..." and recognizer caught only the
+                    // command tail: a known command in wake mode = wake + command.
+                    if(wasChecking&&m!=null)for(String alt:m)
+                        if(!Commands.route(alt).equals("unknown")){openListen(alt);return;}
+                    errorStreak=0; scheduleWake(80); // back to VAD / next session
                 }
                 public void onPartialResults(Bundle r){
                     // Never restart on partials. Debounce wake: one utterance,
@@ -167,6 +243,9 @@ public class BubbleService extends Service {
                     ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(m==null||waking)return;
                     for(String alt:m){
+                        if(checkingSpeech&&!Commands.containsWake(alt)
+                                &&!Commands.route(alt).equals("unknown")){
+                            checkingSpeech=false;stopWake();openListen(alt);return;}
                         if(!Commands.containsWake(alt))continue;
                         String rest=Commands.stripWake(alt);
                         if(!rest.isEmpty()&&!Commands.route(rest).equals("unknown")){
@@ -189,9 +268,9 @@ public class BubbleService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             // Long sessions: don't cut Jack off mid-sentence / cycle so often.
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,6000);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,4000);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,8000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?2500:6000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?1800:4000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,checkingSpeech?3000:8000);
             sessionActive=true;
             if(orb!=null)orb.setState(1);
             muteBeep();
@@ -216,7 +295,7 @@ public class BubbleService extends Service {
         return true;
     }
     void stopWake(){
-        wakeListening=false; sessionActive=false;
+        wakeListening=false; sessionActive=false; checkingSpeech=false; stopVadCapture();
         if(restartWake!=null)handler.removeCallbacks(restartWake);
         if(pendingWakeCheck!=null){handler.removeCallbacks(pendingWakeCheck);pendingWakeCheck=null;}
         if(rec!=null){try{rec.cancel();}catch(Exception ignored){}}

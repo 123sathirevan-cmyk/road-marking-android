@@ -9,7 +9,7 @@ APP=$HOME/workspace/ultron-fresh/app/src/main
 OUT=$HOME/workspace/ultron-fresh/build
 rm -rf "$OUT"; mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 $BT/aapt2 compile --dir "$APP/res" -o "$OUT/compiled.zip"
-sed 's|<manifest |<manifest package="com.thiruvallur.ultron" android:versionCode="6" android:versionName="1.5" |' "$APP/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
+sed 's|<manifest |<manifest package="com.thiruvallur.ultron" android:versionCode="7" android:versionName="1.6" |' "$APP/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 $BT/aapt2 link -o "$OUT/unsigned.apk" -I "$AJAR" --manifest "$OUT/AndroidManifest.xml" \
   --java "$OUT/gen" --min-sdk-version 26 --target-sdk-version 34 "$OUT/compiled.zip"
 find "$APP/java" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
@@ -24,8 +24,8 @@ if [ ! -f "$HOME/workspace/ultron-fresh/debug.keystore" ]; then
 fi
 mkdir -p "$HOME/workspace/your_files"
 $BT/apksigner sign --ks "$HOME/workspace/ultron-fresh/debug.keystore" --ks-pass pass:android --key-pass pass:android \
-  --out "$HOME/workspace/your_files/Ultron-Fresh-v6.apk" "$OUT/aligned.apk"
-$BT/apksigner verify --print-certs "$HOME/workspace/your_files/Ultron-Fresh-v6.apk"
-$BT/aapt2 dump badging "$HOME/workspace/your_files/Ultron-Fresh-v6.apk" > "$OUT/badging.txt"; head -5 "$OUT/badging.txt"
-ls -la "$HOME/workspace/your_files/Ultron-Fresh-v6.apk"
-sha256sum "$HOME/workspace/your_files/Ultron-Fresh-v6.apk"
+  --out "$HOME/workspace/your_files/Ultron-Fresh-v7.apk" "$OUT/aligned.apk"
+$BT/apksigner verify --print-certs "$HOME/workspace/your_files/Ultron-Fresh-v7.apk"
+$BT/aapt2 dump badging "$HOME/workspace/your_files/Ultron-Fresh-v7.apk" > "$OUT/badging.txt"; head -5 "$OUT/badging.txt"
+ls -la "$HOME/workspace/your_files/Ultron-Fresh-v7.apk"
+sha256sum "$HOME/workspace/your_files/Ultron-Fresh-v7.apk"
