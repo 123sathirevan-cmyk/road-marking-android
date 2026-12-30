@@ -206,7 +206,9 @@ public class Commands {
         // token match: all spoken tokens appear in contact tokens
         String[] at=a.split(" "), bt=b.split(" ");
         int tokHit=0; for(String t:at){for(String u:bt)if(t.equals(u))tokHit++;}
-        if(tokHit==at.length&&at.length>0)return 92;
+        // spoken name is exactly a word in the contact ("Santhosh" in
+        // "Santhosh Kumar"): near-exact, beats similar names outright
+        if(tokHit==at.length&&at.length>0)return at.length==bt.length?100:98;
         if(bs.startsWith(as)||as.startsWith(bs))return 85;
         if(bs.contains(as))return 78;
         String ska=skeleton(spoken), skb=skeleton(contact);
@@ -219,6 +221,48 @@ public class Commands {
         if(es<=1&&ska.length()>=3)return 68;
         if(tokHit>0)return 55;
         return 0;
+    }
+
+    // v17: exact/strong winner calls directly, no 1/2/3 list.
+    // scores sorted desc. Returns winner index 0, or -1 to ask.
+    public static int clearWinner(List<Integer> scores){
+        if(scores==null||scores.isEmpty())return -1;
+        if(scores.size()==1)return 0;
+        int top=scores.get(0),second=scores.get(1);
+        if(top>=90&&(second<85||top-second>=8))return 0;
+        if(top>=85&&top-second>=10)return 0;
+        if(top>=75&&top-second>=18)return 0;
+        return -1;
+    }
+    // Candidates worth asking about: truly close only, max 3.
+    public static int choiceCount(List<Integer> scores){
+        if(scores==null||scores.isEmpty())return 0;
+        int top=scores.get(0),n=0;
+        for(int sc:scores){if(n>=3)break;
+            if(sc>=Math.max(75,top-10))n++;else break;}
+        return Math.max(n,1);
+    }
+    // Number choice: 1 / one / ஒன்னு / ஒண்ணு / முதல் / first etc.
+    // Returns 0-based index or -1.
+    public static int choiceIndex(String raw,int size){
+        if(raw==null)return -1;
+        String r=raw.trim().toLowerCase(Locale.ROOT)
+            .replace("௧","1").replace("௨","2").replace("௩","3");
+        String n=normalize(r);
+        String[][] words={
+            {"1","one","onnu","ondru","onnu","first","mudhal","mudhalavadhu","ஒன்னு","ஒண்ணு","ஒன்று","முதல்","முதலாவது"},
+            {"2","two","rendu","irandu","second","irandavadhu","ரெண்டு","இரண்டு","இரண்டாவது"},
+            {"3","three","moonu","moondru","third","moondravadhu","மூணு","மூன்று","மூன்றாவது"}};
+        // exact digit token first (avoid "21" matching "1")
+        for(String t:(r+" "+n).split("[^a-z0-9\u0B80-\u0BFF]+")){
+            for(int i=0;i<words.length&&i<size;i++)
+                for(String w:words[i])if(t.equals(w))return i;
+        }
+        // phrase contains (e.g. "number one", "முதல் ஆள்")
+        for(int i=0;i<words.length&&i<size;i++)
+            for(String w:words[i])
+                if(w.length()>1&&(r.contains(w)||n.contains(w)))return i;
+        return -1;
     }
     public static String normalizeIndianNumber(String num){
         if(num==null)return null;

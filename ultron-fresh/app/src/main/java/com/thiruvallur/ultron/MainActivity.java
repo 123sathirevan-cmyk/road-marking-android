@@ -11,7 +11,7 @@ public class MainActivity extends Activity {
     SpeechRecognizer rec; TextToSpeech tts; boolean ttsReady=false,listening=false,executed=false;
     List<Voice> taVoices=new ArrayList<>(); int voiceIdx=0;
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
-    List<String[]> pendingChoices=null; String pendingMsg=""; String pendingKind="whatsapp"; List<String[]> appCache=null;
+    List<String[]> pendingChoices=null; String pendingMsg=""; String pendingKind="whatsapp"; int pendingRetries=0; List<String[]> appCache=null;
     Runnable partialExec,listenTimeout; boolean listenerSet=false,sessionActive=false,beepMuted=false; int listenRetry=0;
     boolean partialScheduled=false;
 
@@ -405,6 +405,21 @@ public class MainActivity extends Activity {
         List<String[]> l=findContacts(name);
         return l.isEmpty()?null:l.get(0)[1];
     }
+    // v17: strong winner -> act now; else ask only truly close (max 3)
+    List<Integer> scoresOf(List<String[]> cands){
+        List<Integer> sc=new ArrayList<>();
+        for(String[] c:cands)sc.add(Integer.parseInt(c[2]));return sc;}
+    void askChoice(List<String[]> cands,String name,String kind,String msg){
+        int n=Commands.choiceCount(scoresOf(cands));
+        pendingChoices=new ArrayList<>(cands.subList(0,n));
+        pendingMsg=msg;pendingKind=kind;pendingRetries=0;
+        StringBuilder sb=new StringBuilder("எந்த "+name+" Jack? ");
+        for(int i=0;i<pendingChoices.size();i++)
+            sb.append(i+1).append(" ").append(pendingChoices.get(i)[0]).append(". ");
+        sb.append("Number இல்ல பேர் சொல்லுங்க");
+        say(sb.toString());
+        // longer: let the spoken list finish before listening
+        handler.postDelayed(this::startListen,3000+1400L*pendingChoices.size());}
     void openWhatsChat(String[] contact,String msg){
         String url="https://wa.me/"+contact[1];
         if(msg!=null&&!msg.trim().isEmpty())url+="?text="+URLEncoder.encode(msg);
@@ -422,18 +437,8 @@ public class MainActivity extends Activity {
                 requestPerms();say("Contact permission Allow குடுங்க Jack");return;}
             List<String[]> cands=findContacts(pm[0]);
             if(!cands.isEmpty()){
-                int top=Integer.parseInt(cands.get(0)[2]);
-                boolean clear=cands.size()==1||top>=92&&Integer.parseInt(cands.get(1)[2])<top;
-                if(clear){openWhatsChat(cands.get(0),pm[1]);return;}
-                // multiple close matches -> ask, next utterance picks
-                pendingChoices=new ArrayList<>(cands.subList(0,Math.min(4,cands.size())));
-                pendingMsg=pm[1]; pendingKind="whatsapp";
-                StringBuilder sb=new StringBuilder("எந்த "+pm[0]+" Jack? ");
-                for(int i=0;i<pendingChoices.size();i++)
-                    sb.append(i+1).append(" ").append(pendingChoices.get(i)[0]).append(". ");
-                sb.append("Number சொல்லுங்க");
-                say(sb.toString());
-                handler.postDelayed(this::startListen,4200);
+                if(Commands.clearWinner(scoresOf(cands))==0){openWhatsChat(cands.get(0),pm[1]);return;}
+                askChoice(cands,pm[0],"whatsapp",pm[1]);
                 return;
             }
             // no contact found
@@ -445,16 +450,18 @@ public class MainActivity extends Activity {
         openApp("com.whatsapp","https://wa.me","WhatsApp திறக்குறேன் Jack");}
     void pickPending(String raw){
         List<String[]> choices=pendingChoices; String msg=pendingMsg;
-        pendingChoices=null; pendingMsg="";
-        String n=Commands.normalize(raw);
-        int idx=-1;
-        String[] numWords={"1","2","3","4","one","two","three","four","onnu","rendu","moonu","naalu",
-            "ஒண்ணு","ரெண்டு","மூணு","நாலு","முதல்","first"};
-        for(int i=0;i<numWords.length;i++)if(n.contains(numWords[i])){idx=(i%4);if(numWords[i].equals("முதல்")||numWords[i].equals("first"))idx=0;break;}
+        int idx=Commands.choiceIndex(raw,choices.size());
         if(idx<0){int bs=0;for(int i=0;i<choices.size();i++){
             int sc=Commands.contactScore(raw,choices.get(i)[0]);
-            if(sc>bs){bs=sc;idx=i;}} if(bs<55)idx=-1;}
-        if(idx<0||idx>=choices.size()){say("புரியல Jack, மறுபடி பேர் சொல்லுங்க");return;}
+            if(sc>bs){bs=sc;idx=i;}} if(bs<70)idx=-1;}
+        if(idx<0||idx>=choices.size()){
+            // keep the list, ask again (number or name), listen longer
+            if(pendingRetries<2){pendingRetries++;
+                say("புரியல Jack, ஒன்னு ரெண்டு மூணு, இல்ல பேர் சொல்லுங்க");
+                handler.postDelayed(this::startListen,3600);return;}
+            pendingChoices=null;pendingMsg="";
+            say("சரி Jack, மறுபடி பேர் சொல்லி கூப்பிடுங்க");return;}
+        pendingChoices=null;pendingMsg="";pendingRetries=0;
         if(pendingKind.equals("call"))dial(choices.get(idx));else openWhatsChat(choices.get(idx),msg);
     }
     // ---- generic installed-app launcher ----
@@ -508,17 +515,8 @@ public class MainActivity extends Activity {
             requestPerms();say("Contact permission Allow குடுங்க Jack");return;}
         List<String[]> cands=findContacts(name);
         if(cands.isEmpty()){say(name+" contact-ல இல்ல Jack");return;}
-        int top=Integer.parseInt(cands.get(0)[2]);
-        boolean clear=cands.size()==1||(top>=92&&Integer.parseInt(cands.get(1)[2])<top);
-        if(clear){dial(cands.get(0));return;}
-        pendingChoices=new ArrayList<>(cands.subList(0,Math.min(4,cands.size())));
-        pendingMsg=""; pendingKind="call";
-        StringBuilder sb=new StringBuilder("எந்த "+name+" Jack? ");
-        for(int i=0;i<pendingChoices.size();i++)
-            sb.append(i+1).append(" ").append(pendingChoices.get(i)[0]).append(". ");
-        sb.append("Number சொல்லுங்க");
-        say(sb.toString());
-        handler.postDelayed(this::startListen,4200);}
+        if(Commands.clearWinner(scoresOf(cands))==0){dial(cands.get(0));return;}
+        askChoice(cands,name,"call","");}
     void torch(boolean on){
         try{CameraManager cm=(CameraManager)getSystemService(CAMERA_SERVICE);
             for(String id:cm.getCameraIdList()){

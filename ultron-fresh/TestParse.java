@@ -104,4 +104,24 @@ public class TestParse{
   t("Milk-ku message anuppu call","whatsapp");
   eq(Commands.isClearCommand("WhatsApp open panni message anuppu"),false,"not clear whatsapp no name");
   eq(Arrays.toString(Commands.parseMessage("WhatsApp open panni Milk hi message anuppu")),"[milk, hi]","parse anuppu hi");
+
+  // v17 Santhosh exact wins, no list; similar names lower
+  ge(Commands.contactScore("santhosh","Santhosh"),100,"santhosh exact");
+  ge(Commands.contactScore("santhosh","Santhosh Kumar"),98,"santhosh token");
+  System.out.println("santhosh vs santhanam="+Commands.contactScore("santhosh","Santhanam"));
+  eq(Commands.clearWinner(Arrays.asList(100,72,68)),0,"winner exact vs similar");
+  eq(Commands.clearWinner(Arrays.asList(98,88)),0,"winner token vs skeleton");
+  eq(Commands.clearWinner(Arrays.asList(98,98)),-1,"ask two exact token");
+  eq(Commands.clearWinner(Arrays.asList(88,85)),-1,"ask close");
+  eq(Commands.choiceCount(Arrays.asList(88,85,80,79,78)),3,"choice max3");
+  eq(Commands.choiceCount(Arrays.asList(88,60,55)),1,"choice close only");
+  eq(Commands.choiceIndex("1",3),0,"choice 1");
+  eq(Commands.choiceIndex("one",3),0,"choice one");
+  eq(Commands.choiceIndex("ஒன்னு",3),0,"choice onnu tamil");
+  eq(Commands.choiceIndex("ஒண்ணு",3),0,"choice onnu2 tamil");
+  eq(Commands.choiceIndex("முதல்",3),0,"choice mudhal");
+  eq(Commands.choiceIndex("ரெண்டு",3),1,"choice rendu");
+  eq(Commands.choiceIndex("number three",3),2,"choice number three");
+  eq(Commands.choiceIndex("மூன்றாவது",3),2,"choice moondravadhu");
+  eq(Commands.choiceIndex("21",3),-1,"choice 21 no");
 System.out.println("ALL PASS");}}
