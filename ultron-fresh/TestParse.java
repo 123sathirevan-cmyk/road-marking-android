@@ -74,4 +74,7 @@ public class TestParse{
   if(!(Commands.voiceScore("ta-in-x-tac-local")>Commands.voiceScore("ta-in-x-tad-network")))System.exit(1);
   if(!(Commands.voiceScore("ta-IN-female")>Commands.voiceScore("ta-IN-male")))System.exit(1);
   if(!(Commands.voiceScore("ta-IN-PallaviNeural")>0))System.exit(1);
+  eq(Commands.containsWake("jak"),true,"wake fuzzy jak");
+  eq(Commands.containsWake("ஜாக"),true,"wake fuzzy tamil jaak");
+  eq(Commands.stripWake("jak call Vijay"),"call vijay","strip fuzzy jak");
   System.out.println("ALL PASS");}}

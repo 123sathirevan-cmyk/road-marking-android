@@ -9,6 +9,7 @@ import java.util.*;
 public class BubbleService extends Service {
     private WindowManager wm; private OrbView orb; private WindowManager.LayoutParams lp;
     public static volatile boolean running=false;
+    public static volatile BubbleService instance=null;
     public static volatile boolean activityForeground=false;
     public static volatile boolean activityListening=false;
     private SpeechRecognizer rec; private TextToSpeech tts; private boolean ttsReady=false;
@@ -25,10 +26,24 @@ public class BubbleService extends Service {
     // to the v6 recognizer-loop.
     private AudioRecord vadRec; private Thread vadThread;
     private volatile boolean vadRunning=false, vadFallback=false, checkingSpeech=false;
+    private int checkRetry=0;
     public static volatile String wakeMode="";
     public IBinder onBind(Intent i){return null;}
     void saveError(String e){getSharedPreferences("u",0).edit().putString("bubbleError",e).apply();}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
+    void status(String st){wakeMode=st;
+        getSharedPreferences("u",0).edit().putString("wakeMode",st).apply();}
+    // State machine (v8): app foreground -> wake fully paused, AudioRecord
+    // released (v7 kept VAD holding mic, so speaking in app with bubble ON
+    // failed). App background + bubble ON -> VAD wake active.
+    public void onActivityForeground(){
+        activityForeground=true;
+        handler.post(()->{stopWake();status("Wake: paused (app open) ✓");});
+    }
+    public void onActivityBackground(){
+        activityForeground=false; activityListening=false;
+        handler.post(()->{if(running&&wakeOn()){status("Wake: starting…");scheduleWake(600);}});
+    }
 
     public void onCreate(){
         super.onCreate();
@@ -74,15 +89,17 @@ public class BubbleService extends Service {
                     } return false;
                 }});
             wm.addView(orb,lp);
-            running=true; saveError("");
+            running=true; instance=this; saveError("");
             audio=(AudioManager)getSystemService(AUDIO_SERVICE);
             initTts();
             scheduleWake(1200);
         }catch(Exception e){saveError(e.getClass().getSimpleName()+": "+e.getMessage());running=false;stopSelf();}
     }
     public int onStartCommand(Intent i,int flags,int startId){
-        if(i!=null&&"WAKE_OFF".equals(i.getAction()))stopWake();
+        if(i!=null&&"WAKE_OFF".equals(i.getAction())){stopWake();status("Wake: OFF");}
         else if(i!=null&&"WAKE_ON".equals(i.getAction()))scheduleWake(600);
+        else if(i!=null&&"ACTIVITY_FG".equals(i.getAction()))onActivityForeground();
+        else if(i!=null&&"ACTIVITY_BG".equals(i.getAction()))onActivityBackground();
         return START_STICKY;
     }
     void openListen(String command){
@@ -106,7 +123,7 @@ public class BubbleService extends Service {
             if(tts.getVoices()!=null)for(Voice v:tts.getVoices()){
                 if(!v.getLocale().getLanguage().equals("ta"))continue;
                 if(v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))continue;
-                if(v.getName().equals(saved)&&Commands.voiceScore(saved)>=0){best=v;break;}
+                if(v.getName().equals(saved)){best=v;break;} // picker choice, used everywhere
                 int sc=Commands.voiceScore(v.getName())+v.getQuality()/20;
                 if(sc>bestScore){bestScore=sc;best=v;}}
             if(best!=null)tts.setVoice(best);
@@ -134,7 +151,8 @@ public class BubbleService extends Service {
             AudioManager.ADJUST_UNMUTE,0);}catch(Exception ignored){}}
     void startWake(){
         if(!running||!wakeOn()||waking||sessionActive||vadRunning)return;
-        if(activityForeground||activityListening){scheduleWake(1200);return;} // MainActivity owns mic
+        if(activityForeground||activityListening){stopVadCapture();
+            status("Wake: paused (app open) ✓");return;} // MainActivity owns mic; onActivityBackground resumes
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 !=android.content.pm.PackageManager.PERMISSION_GRANTED){scheduleWake(5000);return;}
         if(!vadFallback&&startVad())return; // continuous capture; recognizer only on speech
@@ -152,8 +170,7 @@ public class BubbleService extends Service {
             if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
             vadRec.startRecording();
             if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new Exception("not recording");
-            vadRunning=true; wakeMode="VAD continuous mic ✓";
-            getSharedPreferences("u",0).edit().putString("wakeMode",wakeMode).apply();
+            vadRunning=true; status("Wake: VAD கேக்குது ✓ (Jack-னு கூப்பிடுங்க)");
             if(orb!=null)orb.setState(1);
             vadThread=new Thread(()->{
                 short[] buf=new short[320]; // 20ms frames @16k
@@ -167,8 +184,8 @@ public class BubbleService extends Service {
                     // adaptive noise floor (slow rise, fast fall)
                     if(rms<noise)noise=noise*0.95+rms*0.05;
                     else noise=noise*0.999+rms*0.001;
-                    double thresh=Math.max(900,noise*3.5);
-                    if(rms>thresh){if(++loud>=3){ // ~60ms sustained speech
+                    double thresh=Math.max(600,noise*2.8);
+                    if(rms>thresh){if(++loud>=2){ // ~40ms: trigger fast so "Jack" onset isn't missed
                         loud=0;
                         handler.post(this::onSpeechEnergy);
                         break; // thread ends; recognizer check takes mic
@@ -178,8 +195,7 @@ public class BubbleService extends Service {
             vadThread.setDaemon(true); vadThread.start();
             return true;
         }catch(Exception e){
-            vadFallback=true; wakeMode="Recognizer loop (VAD fallback)";
-            getSharedPreferences("u",0).edit().putString("wakeMode",wakeMode).apply();
+            vadFallback=true; status("Wake: recognizer loop (VAD fallback)");
             stopVadCapture(); return false;
         }
     }
@@ -195,7 +211,7 @@ public class BubbleService extends Service {
         stopVadCapture();
         if(!running||!wakeOn()||waking||activityForeground||activityListening){scheduleWake(800);return;}
         if(audio!=null&&audio.getMode()!=AudioManager.MODE_NORMAL){scheduleWake(3000);return;} // in a call
-        checkingSpeech=true;
+        checkingSpeech=true; checkRetry=0; status("Wake: checking… (சத்தம் கேட்டது)");
         startRecognizerWake();
     }
     void startRecognizerWake(){
@@ -215,7 +231,17 @@ public class BubbleService extends Service {
                 public void onError(int e){
                     sessionActive=false; wakeListening=false;
                     if(waking)return;
-                    if(checkingSpeech){checkingSpeech=false;scheduleWake(150);return;} // back to VAD
+                    if(checkingSpeech){
+                        status("Wake: check error "+e+(checkRetry<1?", retry…":""));
+                        if(checkRetry<1&&(e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                                ||e==SpeechRecognizer.ERROR_NO_MATCH
+                                ||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)){
+                            checkRetry++;
+                            try{rec.cancel();}catch(Exception ignored){}
+                            handler.postDelayed(()->{if(checkingSpeech&&running
+                                &&!activityForeground)startRecognizerWake();},300);
+                            return;}
+                        checkingSpeech=false;scheduleWake(150);return;} // back to VAD
                     // Orb stays in listening state across restarts (no flicker).
                     // Silence/no-match = normal cycle: restart almost instantly.
                     // Only repeated hard errors back off, capped at 2s.
@@ -230,6 +256,7 @@ public class BubbleService extends Service {
                     sessionActive=false; wakeListening=false;
                     ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     boolean wasChecking=checkingSpeech; checkingSpeech=false;
+                    if(m!=null&&!m.isEmpty())status("Wake: heard \""+m.get(0)+"\"");
                     if(m!=null)for(String alt:m)if(checkWake(alt))return;
                     // VAD triggered on "Jack ..." and recognizer caught only the
                     // command tail: a known command in wake mode = wake + command.
@@ -268,9 +295,9 @@ public class BubbleService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             // Long sessions: don't cut Jack off mid-sentence / cycle so often.
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?2500:6000);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?1800:4000);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,checkingSpeech?3000:8000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?4000:6000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,checkingSpeech?3000:4000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,checkingSpeech?5000:8000);
             sessionActive=true;
             if(orb!=null)orb.setState(1);
             muteBeep();
@@ -285,7 +312,7 @@ public class BubbleService extends Service {
             openListen(rest); // "Jack call Santhanam anna" together
             return true;
         }
-        waking=true;
+        waking=true; status("Wake: \"Jack\" கேட்டது ✓");
         if(orb!=null)orb.setState(2);
         unmuteBeep();
         if(ttsReady)tts.speak("சொல்லு Jack",TextToSpeech.QUEUE_FLUSH,null,"wake1");
@@ -308,7 +335,7 @@ public class BubbleService extends Service {
         catch(Exception ignored){}
         super.onTaskRemoved(root);
     }
-    public void onDestroy(){running=false;stopWake();
+    public void onDestroy(){running=false;if(instance==this)instance=null;stopWake();
         if(rec!=null)rec.destroy();
         if(tts!=null)tts.shutdown();
         if(orb!=null&&wm!=null){try{wm.removeView(orb);}catch(Exception ignored){}}

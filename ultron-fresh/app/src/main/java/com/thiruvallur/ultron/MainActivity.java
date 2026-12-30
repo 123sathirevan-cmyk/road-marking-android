@@ -7,7 +7,7 @@ import java.net.URLEncoder; import java.text.SimpleDateFormat; import java.util.
 
 public class MainActivity extends Activity {
     OrbView orb; LinesView lines; TextView status,heard,action,perm,voiceLine;
-    Button micBtn,bubbleBtn,voiceBtn,dlBtn,wakeBtn; TextView bubbleLine; boolean pendingBubble=false;
+    Button micBtn,bubbleBtn,voiceBtn,dlBtn,wakeBtn; TextView bubbleLine; LinearLayout voiceList; TextView voiceNote; boolean pendingBubble=false;
     SpeechRecognizer rec; TextToSpeech tts; boolean ttsReady=false,listening=false,executed=false;
     List<Voice> taVoices=new ArrayList<>(); int voiceIdx=0;
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
@@ -38,6 +38,9 @@ public class MainActivity extends Activity {
         wakeBtn=btn(""); wakeBtn.setOnClickListener(v->toggleWake()); col.addView(wakeBtn); updateWakeBtn();
         col.addView(tv("Wake word ON-னா background-ல கேட்டுக்கிட்டே இருக்கும், battery கொஞ்சம் அதிகம் use ஆகும் Jack",13,0xFF94A3B8,false));
         voiceBtn=btn("🎙 குரல் மாத்து"); voiceBtn.setOnClickListener(v->cycleVoice()); col.addView(voiceBtn);
+        col.addView(tv("குரல் list — பிடிச்ச குரலை தட்டுங்க, sample கேக்கும் 👇",15,0xFF67E8F9,false));
+        voiceList=new LinearLayout(this); voiceList.setOrientation(LinearLayout.VERTICAL); col.addView(voiceList);
+        voiceNote=tv("",13,0xFFFBBF24,false); col.addView(voiceNote);
         dlBtn=btn("⬇ Tamil குரல் download (TTS Settings)"); dlBtn.setVisibility(View.GONE);
         dlBtn.setOnClickListener(v->{try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}}); col.addView(dlBtn);
         setContentView(root);
@@ -93,11 +96,16 @@ public class MainActivity extends Activity {
         bubbleLine.setText("Bubble: "+(BubbleService.running?"ON ✓":"OFF")
             +"  |  மேல காட்டு permission: "+(overlay?"✓":"✗")
             +(err!=null&&!err.isEmpty()?"  |  error: "+err:"")
-            +"\nWake mic: "+getSharedPreferences("u",0).getString("wakeMode","-"));
+            +"\n"+getSharedPreferences("u",0).getString("wakeMode","Wake: -"));
         if(err!=null&&!err.isEmpty()&&!BubbleService.running)
             action.setText("செய்தது: bubble error "+err);}
-    protected void onResume(){super.onResume();BubbleService.activityForeground=true;
+    Runnable bubbleRefresh=new Runnable(){public void run(){updateBubbleLine();
+        handler.postDelayed(this,2000);}};
+    protected void onResume(){super.onResume();
+        if(BubbleService.instance!=null)BubbleService.instance.onActivityForeground();
+        else BubbleService.activityForeground=true;
         updatePerm();updateBubbleLine();updateWakeBtn();
+        handler.removeCallbacks(bubbleRefresh);handler.postDelayed(bubbleRefresh,2000);
         if(pendingBubble&&Settings.canDrawOverlays(this)){pendingBubble=false;startBubble();}}
     // ---- TTS ----
     void initTts(){tts=new TextToSpeech(this,st->{
@@ -115,19 +123,35 @@ public class MainActivity extends Activity {
         String saved=getSharedPreferences("u",0).getString("voice","");
         voiceIdx=0;
         for(int i=0;i<taVoices.size();i++)if(taVoices.get(i).getName().equals(saved)){
-            // migrate: old saved male-ish voice -> best female if one exists
-            if(Commands.voiceScore(saved)>=0||taVoices.isEmpty()
-                ||Commands.voiceScore(taVoices.get(0).getName())<=0)voiceIdx=i;
-            break;}
+            voiceIdx=i; break;} // Jack's picker choice persists (female or male)
         applyVoice(false);
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
             public void onStart(String id){runOnUiThread(()->setState(2));}
             public void onDone(String id){runOnUiThread(()->{if(!listening)setState(0);});}
             public void onError(String id){runOnUiThread(()->setState(0));}});
     });}
+    void buildVoiceList(){
+        if(voiceList==null)return;
+        voiceList.removeAllViews();
+        for(int i=0;i<taVoices.size();i++){
+            final int idx=i; Voice v=taVoices.get(i);
+            int sc=Commands.voiceScore(v.getName());
+            boolean sel=(idx==voiceIdx%Math.max(1,taVoices.size()));
+            Button b=btn((sel?"✅ ":"")+(sc>0?"♀ ":sc<0?"♂ ":"• ")+v.getName());
+            b.setTextSize(14);
+            if(sel)b.setBackgroundColor(0xFF166534);
+            b.setOnClickListener(x->{voiceIdx=idx;applyVoice(true);});
+            voiceList.addView(b);
+        }
+        if(taVoices.size()<3){
+            voiceNote.setText("Tamil குரல் "+taVoices.size()+" தான் இருக்கு Jack — கீழ download பண்ணா இன்னும் குரல் வரும்");
+            dlBtn.setVisibility(View.VISIBLE);
+        }else{voiceNote.setText("");dlBtn.setVisibility(View.GONE);}
+    }
     void applyVoice(boolean sample){
-        if(taVoices.isEmpty()){voiceLine.setText("⚠ Tamil குரல் இல்ல Jack — download பண்ணுங்க");dlBtn.setVisibility(View.VISIBLE);return;}
-        dlBtn.setVisibility(View.GONE);
+        if(taVoices.isEmpty()){voiceLine.setText("⚠ Tamil குரல் இல்ல Jack — download பண்ணுங்க");
+            dlBtn.setVisibility(View.VISIBLE);buildVoiceList();return;}
+        buildVoiceList();
         Voice v=taVoices.get(voiceIdx%taVoices.size());
         if(tts.setVoice(v)==TextToSpeech.SUCCESS){
             voiceLine.setText("குரல்: Tamil "+(Commands.voiceScore(v.getName())>0?"♀ ":"")+"✓ "+v.getName());
@@ -148,9 +172,13 @@ public class MainActivity extends Activity {
     void setState(int s){orb.setState(s);lines.setState(s);}
     // ---- Listening: tap once ----
     void toggleListen(){if(listening)stopListen();else startListen();}
-    protected void onPause(){BubbleService.activityForeground=false;BubbleService.activityListening=false;super.onPause();}
+    protected void onPause(){handler.removeCallbacks(bubbleRefresh);
+        if(BubbleService.instance!=null)BubbleService.instance.onActivityBackground();
+        else{BubbleService.activityForeground=false;BubbleService.activityListening=false;}
+        super.onPause();}
     void startListen(){startListen(false);}
     void startListen(boolean isRetry){BubbleService.activityListening=true;
+        if(BubbleService.instance!=null)BubbleService.instance.onActivityForeground();
         if(sessionActive)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}
         if(!SpeechRecognizer.isRecognitionAvailable(this)){say("Voice recognition இல்ல Jack");return;}

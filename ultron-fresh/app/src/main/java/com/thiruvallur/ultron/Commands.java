@@ -10,7 +10,7 @@ public class Commands {
         {"செட்டிங்ஸ்","settings"},{"மேப்ஸ்","maps"},{"ஜிமெயில்","gmail"},{"டிரைவ்","drive"},
         {"பிளே ஸ்டோர்","playstore"},{"டார்ச்","torch"},{"செல்ஃபி","selfie"},{"அலாரம்","alarm"},
         {"மெசேஜ்","message"},{"மெசேஜ்","message"},{"ஓபன்","open"},{"பண்ணு","pannu"},{"பண்ணி","panni"},
-        {"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"ஜாக்கு","jack"},{"ஜாக்","jack"},{"அல்ட்ரான்","ultron"},
+        {"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"ஜாக்கு","jack"},{"ஜாக்","jack"},{"ஜாக","jack"},{"ஜேக்","jack"},{"அல்ட்ரான்","ultron"},
         {"ஜார்விஸ்","jarvis"},{"கால்","call"},{"பேட்டரி","battery"},{"நேரம்","time"},{"மணி","mani"},
         {"நாளைக்கு","naalaikku"},{"அண்ணாக்கு","anna ku"},{"அண்ணா","anna"},{"சந்தானம்","santhanam"},
         {"ரேவதி","revathi"},{"கீர்த்தி","keerthi"},{"ஹனிஷா","hanisha"},{"தேஷிவன்","theshivan"},
@@ -91,16 +91,22 @@ public class Commands {
     // wake; "Jack" inside command text ("call Jack", "message Jack hi",
     // own reply "சொல்லு Jack") must NOT false-trigger.
     static final String[] WAKE={"jack"};
+    static boolean isWakeToken(String t){
+        // fuzzy mishears of "Jack" when recognizer catches only the tail
+        return t.equals("jack")||t.equals("jak")||t.equals("jaak")||t.equals("jacku");
+    }
     public static boolean containsWake(String raw){
         String n=normalize(raw);
-        return n.equals("jack")||n.startsWith("jack ");
+        if(n.isEmpty())return false;
+        return isWakeToken(n.split(" ")[0]);
     }
     // command spoken together with wake word, or "" if wake only.
     // Non-leading "jack" is left untouched (it may be a contact name).
     public static String stripWake(String raw){
         String n=normalize(raw);
-        if(n.equals("jack"))return "";
-        if(n.startsWith("jack "))return n.substring(5).trim();
+        if(n.isEmpty())return n;
+        String[] t=n.split(" ",2);
+        if(isWakeToken(t[0]))return t.length>1?t[1].trim():"";
         return n;
     }
     // returns contact name to call, or null. "call Santhanam anna" / "சந்தானம் அண்ணாக்கு கால் பண்ணு" / "call Milk"
