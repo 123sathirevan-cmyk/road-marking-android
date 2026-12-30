@@ -97,4 +97,11 @@ public class TestParse{
   eq(Commands.isClearCommand("வாட்ஸ் அப் ஓபன் பண்ணி"),false,"not clear whatsapp no name/msg");
   eq(Commands.isClearCommand("call Vijay"),true,"clear call");
   eq(Commands.isClearCommand("call"),false,"not clear call no name");
-  System.out.println("ALL PASS");}}
+  
+  // v16: full-sentence timing disambiguation -- whatsapp/message never call
+  t("WhatsApp open panni ivangalukku message anuppu","whatsapp");
+  t("வாட்ஸ் அப் ஓபன் பண்ணி மில்க்குக்கு மெசேஜ் அனுப்பு","whatsapp");
+  t("Milk-ku message anuppu call","whatsapp");
+  eq(Commands.isClearCommand("WhatsApp open panni message anuppu"),false,"not clear whatsapp no name");
+  eq(Arrays.toString(Commands.parseMessage("WhatsApp open panni Milk hi message anuppu")),"[milk, hi]","parse anuppu hi");
+System.out.println("ALL PASS");}}

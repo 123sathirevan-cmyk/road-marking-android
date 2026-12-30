@@ -17,7 +17,7 @@ public class Commands {
         {"வால்யூம்","volume"},{"ஃபுல்","full"},{"ரிமைண்டர்","reminder"},{"நோட்","note"},{"கேப்ஷன்","caption"},
         {"பேக்","bag"},{"எவ்ளோ","evlo"},{"எவ்வளவு","evlo"},{"சொல்லு","sollu"},{"திற","open"},
         {"போடு","podu"},{"ரோடு மார்க்கிங்","road marking"},{"ரோடு","road"},{"மார்க்கிங்","marking"},{"போட்டோ","photo"},{"கேலரி","gallery"},{"திருவள்ளூர்","thiruvallur"},{"அக்கா","akka"},{"அக்காவுக்கு","akka ku"},{"தம்பி","thambi"},{"சார்","sir"},{"மேடம்","madam"},{"திறந்து","open"},{"ஆக்டிவேட்","open"},{"activate","open"},{"பாட்டு","song"},{"தேடு","search"},{"இன்னைக்கு","today"},{"தேதி","date"},
-        {"வானிலை","weather"},{"மழை","rain"},{"வருமா","varuma"},{"டாலர்","dollar"},{"யூரோ","euro"},{"பவுண்ட்","pound"},{"திர்ஹாம்","dirham"},{"ரூபாய்","rupee"},{"கரன்சி","currency"},{"ஞாபகம்","memory"},{"வச்சுக்கோ","remember"},{"வச்சிருக்க","remembered"},{"மறந்துடு","forget"},{"டெலீட்","delete"},{"காலை","morning"},{"செய்தி","brief"},{"பத்தி","pathi"},{"யார்","yaar"},{"விக்கிப்பீடியா","wikipedia"},{"விஜய்","vijay"},{"விடையூர்","vijay"},{"கூப்பிடு","call"},{"போன் பண்ணு","call"}
+        {"வானிலை","weather"},{"மழை","rain"},{"வருமா","varuma"},{"டாலர்","dollar"},{"யூரோ","euro"},{"பவுண்ட்","pound"},{"திர்ஹாம்","dirham"},{"ரூபாய்","rupee"},{"கரன்சி","currency"},{"ஞாபகம்","memory"},{"வச்சுக்கோ","remember"},{"வச்சிருக்க","remembered"},{"மறந்துடு","forget"},{"டெலீட்","delete"},{"காலை","morning"},{"செய்தி","brief"},{"பத்தி","pathi"},{"யார்","yaar"},{"விக்கிப்பீடியா","wikipedia"},{"விஜய்","vijay"},{"விடையூர்","vijay"},{"கூப்பிடு","call"},{"போன் பண்ணு","call"},{"அனுப்புங்க","anuppu"},{"அனுப்பு","anuppu"},{"அனுப்பிடு","anuppu"}
     };
     public static String normalize(String s){
         if(s==null)return "";
@@ -42,7 +42,9 @@ public class Commands {
         if(has(n,"weather","rain"))return "weather";
         if(has(n,"currency","dollar","euro","pound","dirham","yen","riyal"))return "currency";
         if(has(n,"wikipedia","pathi","who is","yaar"))return "wiki";
-        if(has(n,"whatsapp"))return "whatsapp";
+        // WhatsApp/message intent always wins over a stray/misheard
+        // "call" word in the same sentence -- never route it to call.
+        if(has(n,"whatsapp","message","anuppu"))return "whatsapp";
         if(has(n,"instagram"))return "instagram";
         if(has(n,"youtube")&&has(n,"search","song","podu"))return "youtube_search";
         if(has(n,"youtube"))return "youtube";
@@ -86,6 +88,7 @@ public class Commands {
     public static String[] parseMessage(String raw){
         String n=stripWake(raw); // leading "Ultron" wake only; contact named Jack later stays
         n=n.replace("whatsapp"," ").replace("message"," ").replace("open"," ")
+           .replace("anuppu"," ").replace("send"," ")
            .replace("pannu"," ").replace("panni"," ").replace("ultron"," ").replace("jarvis"," ")
            .replaceAll(" +"," ").trim();
         // remove leading la

@@ -222,11 +222,13 @@ public class MainActivity extends Activity {
         if(partialExec!=null)handler.removeCallbacks(partialExec);
         if(listenTimeout!=null)handler.removeCallbacks(listenTimeout);
         unmuteBeep();setState(0);}
-    // Execute the latest partial once. Clear commands fire ~1.2s after
-    // first seen and are NOT pushed back by later partial revisions
-    // (that reset loop left Jack's WhatsApp command stuck listening).
+    // v16: Jack speaks full sentence; do NOT act "tak"nu mid-sentence.
+    // Clear-command partial executes only after ~2.5s with NO new
+    // partial words: every changed partial resets this timer, and a
+    // final result (onResults) always wins if it arrives first.
     void schedulePartialExecute(long delayMs){
-        if(executed||partialScheduled)return;
+        if(executed)return;
+        if(partialExec!=null)handler.removeCallbacks(partialExec);
         partialScheduled=true;
         partialExec=()->{partialScheduled=false;
             if(!executed&&listening&&!lastPartial.isEmpty()
@@ -254,12 +256,14 @@ public class MainActivity extends Activity {
             public void onRmsChanged(float r){}
             public void onBufferReceived(byte[] b){}
             public void onEndOfSpeech(){
-                // Speech ended: if no final arrives quickly, run last partial.
+                // Speech ended: wait 1s for the final result first;
+                // only then fall back to the last clear partial.
                 if(!executed&&!lastPartial.isEmpty()&&Commands.isClearCommand(lastPartial))
-                    schedulePartialExecute(700);}
+                    schedulePartialExecute(1000);}
             public void onError(int e){sessionActive=false;
                 if(!executed&&!lastPartial.isEmpty()&&Commands.isClearCommand(lastPartial)){
-                    String cmd=lastPartial;finishListening();execute(cmd);return;}
+                    // 1s grace for a late final before using the partial
+                    schedulePartialExecute(1000);return;}
                 // Gap swallowed the speech? Auto-retry once, UI stays "listening".
                 if(!executed&&listenRetry<1&&(e==SpeechRecognizer.ERROR_NO_MATCH
                         ||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)){
@@ -287,9 +291,12 @@ public class MainActivity extends Activity {
                 for(String alt:m)if(Commands.isClearCommand(alt)){p=alt;break;}
                 heard.setText("கேட்டது: "+p);
                 if(p.equals(lastPartial))return; lastPartial=p;
-                // Clear command: execute in ~1.2s, later partial revisions
-                // update lastPartial but do not reset the timer.
-                if(Commands.isClearCommand(p))schedulePartialExecute(1200);}
+                // New words arrived: reset the 2.5s quiet timer so the
+                // full sentence is heard before acting. If the growing
+                // sentence is no longer a clear command, cancel pending.
+                if(Commands.isClearCommand(p))schedulePartialExecute(2500);
+                else{partialScheduled=false;
+                    if(partialExec!=null)handler.removeCallbacks(partialExec);}}
             public void onEvent(int t,Bundle p){}
         });}
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -299,9 +306,9 @@ public class MainActivity extends Activity {
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
         // Silence windows: full command (name + message) gets time, but
         // final result should not lag seconds behind clear partials.
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,3500);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,2500);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,4000);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,5000);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,4000);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,5000);
         sessionActive=true; listening=true; setState(1);
         status.setText("🟢 கேக்குறேன் Jack, பேசுங்க...");
         if(listenTimeout!=null)handler.removeCallbacks(listenTimeout);
@@ -311,7 +318,7 @@ public class MainActivity extends Activity {
                 String cmd=lastPartial;finishListening();
                 try{rec.cancel();}catch(Exception ignored){}execute(cmd);}
             else stopListen();}};
-        handler.postDelayed(listenTimeout,10000);
+        handler.postDelayed(listenTimeout,14000);
         muteBeep();
         try{rec.startListening(i);}catch(Exception e){sessionActive=false;
             handler.postDelayed(()->startListen(true),300);}
