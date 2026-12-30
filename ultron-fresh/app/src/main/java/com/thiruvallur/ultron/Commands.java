@@ -17,7 +17,7 @@ public class Commands {
         {"வால்யூம்","volume"},{"ஃபுல்","full"},{"ரிமைண்டர்","reminder"},{"நோட்","note"},{"கேப்ஷன்","caption"},
         {"பேக்","bag"},{"எவ்ளோ","evlo"},{"எவ்வளவு","evlo"},{"சொல்லு","sollu"},{"திற","open"},
         {"போடு","podu"},{"ரோடு மார்க்கிங்","road marking"},{"ரோடு","road"},{"மார்க்கிங்","marking"},{"போட்டோ","photo"},{"கேலரி","gallery"},{"திருவள்ளூர்","thiruvallur"},{"அக்கா","akka"},{"அக்காவுக்கு","akka ku"},{"தம்பி","thambi"},{"சார்","sir"},{"மேடம்","madam"},{"திறந்து","open"},{"ஆக்டிவேட்","open"},{"activate","open"},{"பாட்டு","song"},{"தேடு","search"},{"இன்னைக்கு","today"},{"தேதி","date"},
-        {"விஜய்","vijay"},{"விடையூர்","vijay"},{"கூப்பிடு","call"},{"போன் பண்ணு","call"}
+        {"வானிலை","weather"},{"மழை","rain"},{"வருமா","varuma"},{"டாலர்","dollar"},{"யூரோ","euro"},{"பவுண்ட்","pound"},{"திர்ஹாம்","dirham"},{"ரூபாய்","rupee"},{"கரன்சி","currency"},{"ஞாபகம்","memory"},{"வச்சுக்கோ","remember"},{"வச்சிருக்க","remembered"},{"மறந்துடு","forget"},{"டெலீட்","delete"},{"காலை","morning"},{"செய்தி","brief"},{"பத்தி","pathi"},{"யார்","yaar"},{"விக்கிப்பீடியா","wikipedia"},{"விஜய்","vijay"},{"விடையூர்","vijay"},{"கூப்பிடு","call"},{"போன் பண்ணு","call"}
     };
     public static String normalize(String s){
         if(s==null)return "";
@@ -34,6 +34,14 @@ public class Commands {
     }
     public static String route(String raw){
         String n=normalize(raw);
+        // v11 PDF ideas
+        if(has(n,"memory")&&(has(n,"delete","forget")))return "memory_delete";
+        if(has(n,"memory")&&has(n,"remembered","enna","sollu","list"))return "memory_list";
+        if(has(n,"remember","memory"))return "memory_save";
+        if(has(n,"morning brief","morning news","kaalai","brief"))return "morning_brief";
+        if(has(n,"weather","rain"))return "weather";
+        if(has(n,"currency","dollar","euro","pound","dirham","yen","riyal"))return "currency";
+        if(has(n,"wikipedia","pathi","who is","yaar"))return "wiki";
         if(has(n,"whatsapp"))return "whatsapp";
         if(has(n,"instagram"))return "instagram";
         if(has(n,"youtube")&&has(n,"search","song","podu"))return "youtube_search";
@@ -261,6 +269,36 @@ public class Commands {
         else if(n.contains("-x-tab-")||n.endsWith("-x-tab"))s-=20;
         if(n.contains("-local"))s+=10; // offline, no network delay
         return s;
+    }
+
+    // ---- v11 parsers ----
+    public static String[] parseCurrency(String raw){
+        String n=normalize(raw);
+        String code="USD",name="dollar";
+        if(has(n,"euro")){code="EUR";name="euro";}
+        else if(has(n,"pound")){code="GBP";name="pound";}
+        else if(has(n,"dirham")){code="AED";name="dirham";}
+        else if(has(n,"riyal")){code="SAR";name="riyal";}
+        else if(has(n,"yen")){code="JPY";name="yen";}
+        double amt=firstNumber(raw); if(amt<0)amt=1;
+        return new String[]{String.valueOf(amt),code,name};
+    }
+    public static String parseWiki(String raw){
+        String t=raw==null?"":raw.trim();
+        t=t.replaceAll("(?i)wikipedia|who is|what is|pathi|sollu|yaar|enna"," ");
+        t=t.replace("பத்தி"," ").replace("சொல்லு"," ").replace("யார்"," ")
+           .replace("விக்கிப்பீடியா"," ").replace("என்ன"," ");
+        // strip leading wake Jack
+        t=t.replaceAll("(?i)^jack\\s+","").replaceAll("^ஜாக்\\s+","");
+        return t.replaceAll(" +"," ").trim();
+    }
+    public static String parseMemory(String raw){
+        String t=raw==null?"":raw.trim();
+        // text after remember phrase, either script
+        String[] marks={"ஞாபகம் வச்சுக்கோ","ஞாபகம் வைச்சுக்கோ","remember","memory"};
+        for(String m:marks){int i=t.toLowerCase(Locale.ROOT).indexOf(m);
+            if(i>=0)return t.substring(i+m.length()).replaceAll("^[ :,-]+","").trim();}
+        return t;
     }
     // index of best label or -1 (threshold 65)
     public static int bestApp(String raw,List<String> labels){

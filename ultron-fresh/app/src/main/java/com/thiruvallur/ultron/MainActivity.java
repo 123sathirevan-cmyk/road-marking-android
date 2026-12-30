@@ -3,7 +3,7 @@ import android.Manifest; import android.app.*; import android.content.*; import 
 import android.database.Cursor; import android.hardware.camera2.*; import android.media.AudioManager;
 import android.net.Uri; import android.os.*; import android.provider.*; import android.speech.*;
 import android.speech.tts.*; import android.view.*; import android.widget.*;
-import java.net.URLEncoder; import java.text.SimpleDateFormat; import java.util.*;
+import java.net.URLEncoder; import java.net.*; import java.io.*; import org.json.*; import java.text.SimpleDateFormat; import java.util.*;
 
 public class MainActivity extends Activity {
     OrbView orb; LinesView lines; TextView status,heard,action,perm,voiceLine;
@@ -295,7 +295,14 @@ public class MainActivity extends Activity {
             case "note": note(raw,n);break;
             case "search": search(raw,false);break;
             case "youtube_search": search(raw,true);break;
-            case "help": say("Phone-ல இருக்குற எந்த app-ம் open பண்ணுவேன், பேர் சொன்னா WhatsApp chat, call, torch, alarm, battery, bag கணக்கு எல்லாம் பண்ணுவேன் Jack");break;
+            case "weather": weather();break;
+            case "currency": currency(raw);break;
+            case "wiki": wiki(raw);break;
+            case "morning_brief": morningBrief();break;
+            case "memory_save": memorySave(raw);break;
+            case "memory_list": memoryList();break;
+            case "memory_delete": memoryDelete();break;
+            case "help": say("App open, WhatsApp chat, call, torch, alarm, battery, bag கணக்கு, weather, dollar rate, Wikipedia, morning brief, ஞாபகம் வச்சுக்கோ எல்லாம் பண்ணுவேன் Jack");break;
             default: if(!genericApp(raw))say("புரியல Jack, மறுபடி சொல்லுங்க");break;
         }}catch(Exception e){action.setText("செய்தது: error "+e.getMessage());say("முடியல Jack");}
         setState(0);
@@ -495,5 +502,137 @@ public class MainActivity extends Activity {
         String url=yt?"https://www.youtube.com/results?search_query="+URLEncoder.encode(q)
                      :"https://www.google.com/search?q="+URLEncoder.encode(q);
         startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));say("Search பண்றேன் Jack");}
+
+    // ---- v11: network features (background thread, Tamil offline errors) ----
+    interface NetCb{void ok(String body);}
+    void fetch(String url,NetCb cb){
+        say("பாக்குறேன் Jack…");
+        new Thread(()->{
+            try{
+                HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
+                con.setConnectTimeout(8000);con.setReadTimeout(8000);
+                con.setRequestProperty("User-Agent","UltronFresh/2.1 (Android)");
+                BufferedReader br=new BufferedReader(new InputStreamReader(con.getInputStream(),"UTF-8"));
+                StringBuilder sb=new StringBuilder();String line;
+                while((line=br.readLine())!=null)sb.append(line);
+                br.close();String body=sb.toString();
+                handler.post(()->cb.ok(body));
+            }catch(Exception e){
+                handler.post(()->{action.setText("செய்தது: network error");
+                    say("Internet இல்ல Jack, net வந்ததும் மறுபடி கேளுங்க");});
+            }
+        }).start();
+    }
+    String weatherText(JSONObject j)throws Exception{
+        JSONObject cur=j.getJSONObject("current");
+        double temp=cur.getDouble("temperature_2m");int code=cur.getInt("weather_code");
+        int rain=j.getJSONObject("daily").getJSONArray("precipitation_probability_max").getInt(0);
+        String cond=code==0?"வானம் தெளிவா இருக்கு":code<=3?"மேகமா இருக்கு":
+            (code>=51&&code<=67)||(code>=80&&code<=82)?"மழை பெய்யுது":
+            code>=95?"இடி மின்னல் மழை":"மேகமா இருக்கு";
+        return "திருவள்ளூர்ல இப்போ "+Math.round(temp)+" degree, "+cond+
+            ". இன்னைக்கு மழை வாய்ப்பு "+rain+" சதவீதம் Jack";
+    }
+    void weather(){
+        fetch("https://api.open-meteo.com/v1/forecast?latitude=13.1436&longitude=79.9086"+
+            "&current=temperature_2m,weather_code&daily=precipitation_probability_max&timezone=Asia%2FKolkata",
+            body->{try{say(weatherText(new JSONObject(body)));}
+                   catch(Exception e){say("Weather கிடைக்கல Jack");}});
+    }
+    void currency(String raw){
+        String[] p=Commands.parseCurrency(raw);
+        fetch("https://api.frankfurter.dev/v1/latest?amount="+p[0]+"&base="+p[1]+"&symbols=INR",
+            body->{try{double inr=new JSONObject(body).getJSONObject("rates").getDouble("INR");
+                    double amt=Double.parseDouble(p[0]);
+                    say((amt==Math.floor(amt)?String.valueOf((long)amt):p[0])+" "+p[2]+
+                        " இன்னைக்கு "+Math.round(inr)+" ரூபாய் Jack");}
+                   catch(Exception e){say("Rate கிடைக்கல Jack");}});
+    }
+    void wiki(String raw){
+        String topic=Commands.parseWiki(raw);
+        if(topic.isEmpty()){say("எதை பத்தி சொல்லணும் Jack?");return;}
+        boolean tamil=topic.matches(".*[\\u0B80-\\u0BFF].*");
+        String lang=tamil?"ta":"en";
+        wikiSummary(lang,topic,()->wikiSearch(lang,topic));
+    }
+    void wikiSummary(String lang,String title,Runnable fail){
+        fetchQuiet("https://"+lang+".wikipedia.org/api/rest_v1/page/summary/"+
+            URLEncoder.encode(title.replace(" ","_")),
+            body->{try{String ex=new JSONObject(body).optString("extract","");
+                    if(ex.isEmpty()){fail.run();return;}
+                    if(ex.length()>420)ex=ex.substring(0,420)+"…";
+                    say(ex);}
+                   catch(Exception e){fail.run();}},
+            ()->fail.run());
+    }
+    void wikiSearch(String lang,String topic){
+        fetchQuiet("https://"+lang+".wikipedia.org/w/api.php?action=opensearch&limit=1&format=json&search="+
+            URLEncoder.encode(topic),
+            body->{try{JSONArray a=new JSONArray(body);
+                    JSONArray titles=a.getJSONArray(1);
+                    if(titles.length()==0){
+                        if(lang.equals("ta"))wikiSearch("en",topic);
+                        else say(topic+" பத்தி கிடைக்கல Jack");
+                        return;}
+                    wikiSummary(lang,titles.getString(0),
+                        ()->say(topic+" பத்தி கிடைக்கல Jack"));}
+                   catch(Exception e){say("Wikipedia கிடைக்கல Jack");}},
+            ()->say("Internet இல்ல Jack, net வந்ததும் மறுபடி கேளுங்க"));
+    }
+    interface NetFail{void fail();}
+    void fetchQuiet(String url,NetCb cb,NetFail fail){
+        new Thread(()->{
+            try{
+                HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
+                con.setConnectTimeout(8000);con.setReadTimeout(8000);
+                con.setRequestProperty("User-Agent","UltronFresh/2.1 (Android)");
+                BufferedReader br=new BufferedReader(new InputStreamReader(con.getInputStream(),"UTF-8"));
+                StringBuilder sb=new StringBuilder();String line;
+                while((line=br.readLine())!=null)sb.append(line);
+                br.close();String body=sb.toString();
+                handler.post(()->cb.ok(body));
+            }catch(Exception e){handler.post(fail::fail);}
+        }).start();
+    }
+    // ---- v11 memory ----
+    void memorySave(String raw){
+        String txt=Commands.parseMemory(raw);
+        if(txt.isEmpty()){say("என்ன ஞாபகம் வச்சுக்கணும் Jack?");return;}
+        SharedPreferences sp=getSharedPreferences("u",0);
+        String old=sp.getString("memories","");
+        sp.edit().putString("memories",old.isEmpty()?txt:old+"\n"+txt).apply();
+        say("ஞாபகம் வச்சுக்கிட்டேன் Jack: "+txt);
+    }
+    void memoryList(){
+        String mem=getSharedPreferences("u",0).getString("memories","");
+        String note=getSharedPreferences("u",0).getString("note","");
+        if(mem.isEmpty()&&note.isEmpty()){say("ஒண்ணும் ஞாபகம் வச்சுக்கல Jack");return;}
+        StringBuilder sb=new StringBuilder("ஞாபகம் வச்சிருக்கேன் Jack. ");
+        if(!mem.isEmpty())sb.append(mem.replace("\n",". ")).append(". ");
+        if(!note.isEmpty())sb.append("Note: ").append(note);
+        say(sb.toString());
+    }
+    void memoryDelete(){
+        getSharedPreferences("u",0).edit().remove("memories").apply();
+        say("ஞாபகம் எல்லாம் delete பண்ணிட்டேன் Jack");
+    }
+    void morningBrief(){
+        String date=new SimpleDateFormat("EEEE, d MMMM",Locale.ENGLISH).format(new Date());
+        Intent bi=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int lvl=bi!=null?bi.getIntExtra(BatteryManager.EXTRA_LEVEL,-1):-1;
+        String mem=getSharedPreferences("u",0).getString("memories","");
+        String note=getSharedPreferences("u",0).getString("note","");
+        StringBuilder head=new StringBuilder("காலை வணக்கம் Jack. இன்னைக்கு "+date+
+            ". Battery "+lvl+" சதவீதம். ");
+        if(!mem.isEmpty())head.append("ஞாபகம்: ").append(mem.replace("\n",", ")).append(". ");
+        if(!note.isEmpty())head.append("Note: ").append(note).append(". ");
+        String h=head.toString();
+        fetchQuiet("https://api.open-meteo.com/v1/forecast?latitude=13.1436&longitude=79.9086"+
+            "&current=temperature_2m,weather_code&daily=precipitation_probability_max&timezone=Asia%2FKolkata",
+            body->{try{say(h+weatherText(new JSONObject(body)));}
+                   catch(Exception e){say(h);}},
+            ()->say(h+"Weather net இல்லாம கிடைக்கல Jack"));
+        say("Morning brief தயார் பண்றேன் Jack…");
+    }
     protected void onDestroy(){if(rec!=null)rec.destroy();if(tts!=null)tts.shutdown();super.onDestroy();}
 }

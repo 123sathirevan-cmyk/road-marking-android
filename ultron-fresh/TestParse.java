@@ -77,4 +77,17 @@ public class TestParse{
   eq(Commands.containsWake("jak"),true,"wake fuzzy jak");
   eq(Commands.containsWake("ஜாக"),true,"wake fuzzy tamil jaak");
   eq(Commands.stripWake("jak call Vijay"),"call vijay","strip fuzzy jak");
+  // v11 PDF ideas
+  t("weather enna","weather"); t("மழை வருமா","weather"); t("வானிலை என்ன","weather");
+  t("100 dollar evlo rupee","currency"); t("dollar rate enna","currency");
+  eq(Arrays.toString(Commands.parseCurrency("100 dollar evlo rupee")),"[100.0, USD, dollar]","currency usd");
+  eq(Commands.parseCurrency("50 euro evlo")[1],"EUR","currency eur");
+  t("திருவள்ளூர் பத்தி சொல்லு","wiki"); t("who is Abdul Kalam","wiki");
+  eq(Commands.parseWiki("who is Abdul Kalam"),"Abdul Kalam","wiki topic");
+  eq(Commands.parseWiki("திருவள்ளூர் பத்தி சொல்லு"),"திருவள்ளூர்","wiki tamil topic");
+  t("morning brief","morning_brief"); t("காலை செய்தி","morning_brief");
+  t("ஞாபகம் வச்சுக்கோ நாளைக்கு site போகணும்","memory_save");
+  eq(Commands.parseMemory("ஞாபகம் வச்சுக்கோ நாளைக்கு site போகணும்"),"நாளைக்கு site போகணும்","memory text");
+  t("என்ன ஞாபகம் வச்சிருக்க","memory_list");
+  t("ஞாபகம் delete பண்ணு","memory_delete"); t("ஞாபகம் மறந்துடு","memory_delete");
   System.out.println("ALL PASS");}}
