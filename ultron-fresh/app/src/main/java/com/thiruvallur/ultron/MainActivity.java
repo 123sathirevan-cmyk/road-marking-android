@@ -7,11 +7,11 @@ import java.net.URLEncoder; import java.text.SimpleDateFormat; import java.util.
 
 public class MainActivity extends Activity {
     OrbView orb; LinesView lines; TextView status,heard,action,perm,voiceLine;
-    Button micBtn,bubbleBtn,voiceBtn,dlBtn; TextView bubbleLine; boolean pendingBubble=false;
+    Button micBtn,bubbleBtn,voiceBtn,dlBtn,wakeBtn; TextView bubbleLine; boolean pendingBubble=false;
     SpeechRecognizer rec; TextToSpeech tts; boolean ttsReady=false,listening=false,executed=false;
     List<Voice> taVoices=new ArrayList<>(); int voiceIdx=0;
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
-    List<String[]> pendingChoices=null; String pendingMsg=""; List<String[]> appCache=null;
+    List<String[]> pendingChoices=null; String pendingMsg=""; String pendingKind="whatsapp"; List<String[]> appCache=null;
     Runnable partialExec;
 
     protected void onCreate(Bundle b){
@@ -35,15 +35,30 @@ public class MainActivity extends Activity {
         micBtn=btn("🎤 பேசுங்க JACK"); micBtn.setOnClickListener(v->toggleListen()); col.addView(micBtn);
         bubbleBtn=btn("🔵 BUBBLE ON (மேல மிதக்கும்)"); bubbleBtn.setOnClickListener(v->bubbleOn()); col.addView(bubbleBtn);
         Button off=btn("BUBBLE OFF"); off.setOnClickListener(v->{stopService(new Intent(this,BubbleService.class));say("Bubble off Jack");}); col.addView(off);
+        wakeBtn=btn(""); wakeBtn.setOnClickListener(v->toggleWake()); col.addView(wakeBtn); updateWakeBtn();
+        col.addView(tv("Wake word ON-னா background-ல கேட்டுக்கிட்டே இருக்கும், battery கொஞ்சம் அதிகம் use ஆகும் Jack",13,0xFF94A3B8,false));
         voiceBtn=btn("🎙 குரல் மாத்து"); voiceBtn.setOnClickListener(v->cycleVoice()); col.addView(voiceBtn);
         dlBtn=btn("⬇ Tamil குரல் download (TTS Settings)"); dlBtn.setVisibility(View.GONE);
         dlBtn.setOnClickListener(v->{try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}}); col.addView(dlBtn);
         setContentView(root);
         requestPerms(); initTts(); updatePerm();
-        if(getIntent()!=null&&getIntent().getBooleanExtra("listen",false)) handler.postDelayed(this::startListen,600);
+        handleIntent(getIntent());
     }
-    protected void onNewIntent(Intent i){super.onNewIntent(i);
-        if(i.getBooleanExtra("listen",false))handler.postDelayed(this::startListen,400);}
+    protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleIntent(i);}
+    void handleIntent(Intent i){
+        if(i==null)return;
+        String cmd=i.getStringExtra("command");
+        if(cmd!=null&&!cmd.trim().isEmpty()){heard.setText("கேட்டது: "+cmd);
+            handler.postDelayed(()->{executed=false;execute(cmd);},500);return;}
+        if(i.getBooleanExtra("listen",false))handler.postDelayed(this::startListen,500);}
+    boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
+    void updateWakeBtn(){if(wakeBtn!=null)wakeBtn.setText("👂 WAKE WORD (ULTRON): "+(wakeOn()?"ON":"OFF"));}
+    void toggleWake(){boolean on=!wakeOn();
+        getSharedPreferences("u",0).edit().putBoolean("wakeOn",on).apply();updateWakeBtn();
+        say(on?"Wake word on Jack, Ultron-னு கூப்பிடுங்க":"Wake word off Jack");
+        if(BubbleService.running){Intent i=new Intent(this,BubbleService.class);
+            i.setAction(on?"WAKE_ON":"WAKE_OFF");
+            try{startForegroundService(i);}catch(Exception ignored){}}}
     TextView tv(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);
         t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER);t.setPadding(8,10,8,10);
         if(bold)t.setTypeface(null,android.graphics.Typeface.BOLD);return t;}
@@ -80,7 +95,8 @@ public class MainActivity extends Activity {
             +(err!=null&&!err.isEmpty()?"  |  error: "+err:""));
         if(err!=null&&!err.isEmpty()&&!BubbleService.running)
             action.setText("செய்தது: bubble error "+err);}
-    protected void onResume(){super.onResume();updatePerm();updateBubbleLine();
+    protected void onResume(){super.onResume();BubbleService.activityForeground=true;
+        updatePerm();updateBubbleLine();updateWakeBtn();
         if(pendingBubble&&Settings.canDrawOverlays(this)){pendingBubble=false;startBubble();}}
     // ---- TTS ----
     void initTts(){tts=new TextToSpeech(this,st->{
@@ -113,7 +129,8 @@ public class MainActivity extends Activity {
     void setState(int s){orb.setState(s);lines.setState(s);}
     // ---- Listening: tap once ----
     void toggleListen(){if(listening)stopListen();else startListen();}
-    void startListen(){
+    protected void onPause(){BubbleService.activityForeground=false;BubbleService.activityListening=false;super.onPause();}
+    void startListen(){BubbleService.activityListening=true;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}
         if(!SpeechRecognizer.isRecognitionAvailable(this)){say("Voice recognition இல்ல Jack");return;}
         if(rec!=null)rec.destroy();
@@ -125,11 +142,11 @@ public class MainActivity extends Activity {
             public void onRmsChanged(float r){}
             public void onBufferReceived(byte[] b){}
             public void onEndOfSpeech(){}
-            public void onError(int e){listening=false;
+            public void onError(int e){listening=false;BubbleService.activityListening=false;
                 if(!executed&&!lastPartial.isEmpty()&&!Commands.route(lastPartial).equals("unknown")){execute(lastPartial);return;}
                 setState(0);status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
             public void onResults(Bundle r){
-                listening=false;ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                listening=false;BubbleService.activityListening=false;ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if(m==null||m.isEmpty()){setState(0);return;}
                 String best=m.get(0);
                 for(String alt:m)if(!Commands.route(alt).equals("unknown")){best=alt;break;}
@@ -152,7 +169,7 @@ public class MainActivity extends Activity {
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
         rec.startListening(i);
     }
-    void stopListen(){listening=false;if(rec!=null)rec.cancel();setState(0);
+    void stopListen(){listening=false;BubbleService.activityListening=false;if(rec!=null)rec.cancel();setState(0);
         status.setText("Ready Jack. Mic தட்டி பேசுங்க.");}
     // ---- Execute ----
     void execute(String raw){
@@ -248,7 +265,7 @@ public class MainActivity extends Activity {
                 if(clear){openWhatsChat(cands.get(0),pm[1]);return;}
                 // multiple close matches -> ask, next utterance picks
                 pendingChoices=new ArrayList<>(cands.subList(0,Math.min(4,cands.size())));
-                pendingMsg=pm[1];
+                pendingMsg=pm[1]; pendingKind="whatsapp";
                 StringBuilder sb=new StringBuilder("எந்த "+pm[0]+" Jack? ");
                 for(int i=0;i<pendingChoices.size();i++)
                     sb.append(i+1).append(" ").append(pendingChoices.get(i)[0]).append(". ");
@@ -275,8 +292,8 @@ public class MainActivity extends Activity {
         if(idx<0){int bs=0;for(int i=0;i<choices.size();i++){
             int sc=Commands.contactScore(raw,choices.get(i)[0]);
             if(sc>bs){bs=sc;idx=i;}} if(bs<55)idx=-1;}
-        if(idx<0||idx>=choices.size()){say("புரியல Jack, மறுபடி பேர் சொல்லி WhatsApp message சொல்லுங்க");return;}
-        openWhatsChat(choices.get(idx),msg);
+        if(idx<0||idx>=choices.size()){say("புரியல Jack, மறுபடி பேர் சொல்லுங்க");return;}
+        if(pendingKind.equals("call"))dial(choices.get(idx));else openWhatsChat(choices.get(idx),msg);
     }
     // ---- generic installed-app launcher ----
     List<String[]> launcherApps(){
@@ -310,14 +327,36 @@ public class MainActivity extends Activity {
         say(app[0]+" திறக்குறேன் Jack");
         return true;
     }
+    void dial(String[] contact){
+        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
+            requestPerms();say("Call permission Allow குடுங்க Jack");return;}
+        action.setText("செய்தது: call "+contact[0]);
+        say(contact[0]+"-க்கு call பண்றேன் Jack");
+        handler.postDelayed(()->{try{startActivity(new Intent(Intent.ACTION_CALL,
+            Uri.parse("tel:+"+contact[1])));}catch(Exception e){
+            try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:+"+contact[1])));}
+            catch(Exception ignored){}}},900);}
     void call(String raw){
         String digits=raw.replaceAll("[^0-9]","");
-        String num=digits.length()>=10?digits:null;
-        if(num==null){String n=Commands.normalize(raw).replace("call","").replace("pannu","").replace("ku","").trim();
-            num=findContact(n);}
-        if(num==null){say("அந்த பேர் contact-ல இல்ல Jack");return;}
-        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}
-        startActivity(new Intent(Intent.ACTION_CALL,Uri.parse("tel:"+num)));say("Call பண்றேன் Jack");}
+        if(digits.length()>=10){String num=Commands.normalizeIndianNumber(digits);
+            if(num!=null){dial(new String[]{digits,num,"100"});return;}}
+        String name=Commands.parseCall(raw);
+        if(name==null||name.trim().isEmpty()){say("யாருக்கு call பண்ணணும் Jack? பேர் சொல்லுங்க");return;}
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
+            requestPerms();say("Contact permission Allow குடுங்க Jack");return;}
+        List<String[]> cands=findContacts(name);
+        if(cands.isEmpty()){say(name+" contact-ல இல்ல Jack");return;}
+        int top=Integer.parseInt(cands.get(0)[2]);
+        boolean clear=cands.size()==1||(top>=92&&Integer.parseInt(cands.get(1)[2])<top);
+        if(clear){dial(cands.get(0));return;}
+        pendingChoices=new ArrayList<>(cands.subList(0,Math.min(4,cands.size())));
+        pendingMsg=""; pendingKind="call";
+        StringBuilder sb=new StringBuilder("எந்த "+name+" Jack? ");
+        for(int i=0;i<pendingChoices.size();i++)
+            sb.append(i+1).append(" ").append(pendingChoices.get(i)[0]).append(". ");
+        sb.append("Number சொல்லுங்க");
+        say(sb.toString());
+        handler.postDelayed(this::startListen,4200);}
     void torch(boolean on){
         try{CameraManager cm=(CameraManager)getSystemService(CAMERA_SERVICE);
             for(String id:cm.getCameraIdList()){

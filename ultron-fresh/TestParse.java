@@ -34,4 +34,16 @@ public class TestParse{
   eq(Commands.bestApp("gallery திற",labels),2,"app gallery");
   eq(Commands.bestApp("calculator open pannu",labels),6,"app calculator");
   eq(Commands.bestApp("phonepe open",labels),7,"app phonepe");
+  // v3 wake + call by name
+  eq(Commands.containsWake("Ultron"),true,"wake ultron");
+  eq(Commands.containsWake("அல்ட்ரான்"),true,"wake tamil");
+  eq(Commands.stripWake("Ultron call Santhanam anna"),"call santhanam anna","wake+cmd");
+  eq(Commands.stripWake("Ultron"),"","wake only");
+  t("call Santhanam anna","call"); eq(Commands.parseCall("call Santhanam anna"),"santhanam anna","call santhanam");
+  t("சந்தானம் அண்ணாக்கு கால் பண்ணு","call");
+  eq(Commands.parseCall("சந்தானம் அண்ணாக்கு கால் பண்ணு"),"santhanam anna","call tamil santhanam");
+  eq(Commands.parseCall("call Vijay"),"vijay","call vijay");
+  eq(Commands.parseCall("call Milk"),"milk","call milk");
+  eq(Commands.parseCall("Ultron call Vijay"),"vijay","call wake vijay");
+  ge(Commands.contactScore("vijay","Vijay"),92,"contact vijay");
   System.out.println("ALL PASS");}}

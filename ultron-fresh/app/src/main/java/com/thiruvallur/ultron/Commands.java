@@ -16,7 +16,8 @@ public class Commands {
         {"ரேவதி","revathi"},{"கீர்த்தி","keerthi"},{"ஹனிஷா","hanisha"},{"தேஷிவன்","theshivan"},
         {"வால்யூம்","volume"},{"ஃபுல்","full"},{"ரிமைண்டர்","reminder"},{"நோட்","note"},{"கேப்ஷன்","caption"},
         {"பேக்","bag"},{"எவ்ளோ","evlo"},{"எவ்வளவு","evlo"},{"சொல்லு","sollu"},{"திற","open"},
-        {"போடு","podu"},{"ரோடு மார்க்கிங்","road marking"},{"ரோடு","road"},{"மார்க்கிங்","marking"},{"போட்டோ","photo"},{"கேலரி","gallery"},{"திருவள்ளூர்","thiruvallur"},{"அக்கா","akka"},{"அக்காவுக்கு","akka ku"},{"தம்பி","thambi"},{"சார்","sir"},{"மேடம்","madam"},{"திறந்து","open"},{"ஆக்டிவேட்","open"},{"activate","open"},{"பாட்டு","song"},{"தேடு","search"},{"இன்னைக்கு","today"},{"தேதி","date"}
+        {"போடு","podu"},{"ரோடு மார்க்கிங்","road marking"},{"ரோடு","road"},{"மார்க்கிங்","marking"},{"போட்டோ","photo"},{"கேலரி","gallery"},{"திருவள்ளூர்","thiruvallur"},{"அக்கா","akka"},{"அக்காவுக்கு","akka ku"},{"தம்பி","thambi"},{"சார்","sir"},{"மேடம்","madam"},{"திறந்து","open"},{"ஆக்டிவேட்","open"},{"activate","open"},{"பாட்டு","song"},{"தேடு","search"},{"இன்னைக்கு","today"},{"தேதி","date"},
+        {"விஜய்","vijay"},{"விடையூர்","vijay"},{"கூப்பிடு","call"},{"போன் பண்ணு","call"}
     };
     public static String normalize(String s){
         if(s==null)return "";
@@ -84,6 +85,34 @@ public class Commands {
         int nameEnd=1;
         if(toks.size()>2&&toks.get(1).equals("anna"))nameEnd=2;
         return new String[]{join(toks,0,nameEnd),join(toks,nameEnd,toks.size())};
+    }
+    // ---- v3: wake word + call by name ----
+    static final String[] WAKE={"ultron","அல்ட்ரான்","jarvis","ஜார்விஸ்","milk","மில்க்"};
+    public static boolean containsWake(String raw){
+        String n=normalize(raw);
+        for(String w:WAKE) if((" "+n+" ").contains(" "+normalize(w)+" "))return true;
+        return false;
+    }
+    // command spoken together with wake word, or "" if wake only
+    public static String stripWake(String raw){
+        String n=normalize(raw);
+        for(String w:WAKE){String wn=normalize(w);
+            if(n.equals(wn))return "";
+            if(n.startsWith(wn+" "))return n.substring(wn.length()).trim();}
+        return n;
+    }
+    // returns contact name to call, or null. "call Santhanam anna" / "சந்தானம் அண்ணாக்கு கால் பண்ணு" / "call Milk"
+    public static String parseCall(String raw){
+        String n=stripWake(raw);
+        if(!has(n,"call"))return null;
+        List<String> toks=new ArrayList<>();
+        for(String t:n.split(" ")){
+            if(t.isEmpty()||t.equals("call")||t.equals("pannu")||t.equals("panni")||t.equals("ku")
+               ||t.equals("please")||t.equals("phone"))continue;
+            toks.add(t);
+        }
+        if(toks.isEmpty())return null;
+        return join(toks,0,toks.size());
     }
     static String join(List<String>t,int a,int b){StringBuilder s=new StringBuilder();
         for(int i=a;i<b;i++){if(s.length()>0)s.append(' ');s.append(t.get(i));}return s.toString();}
