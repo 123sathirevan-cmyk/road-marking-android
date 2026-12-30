@@ -75,6 +75,10 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         if (autostartPending) {
             autostartPending = false;
             orbView.postDelayed(() -> core.startCommandMode(), 500);
+        } else if (core.continuousEnabled() && core.isCommandLoopActive()) {
+            // Returned from WhatsApp/other app: continuous listening resumes,
+            // toggle stays ON (only Jack turns it OFF).
+            orbView.postDelayed(() -> core.startCommandMode(), 600);
         }
     }
 

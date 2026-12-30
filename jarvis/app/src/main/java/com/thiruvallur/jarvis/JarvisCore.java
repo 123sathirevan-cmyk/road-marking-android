@@ -127,6 +127,12 @@ public class JarvisCore {
     }
 
     public boolean continuousEnabled() {
+        // v5: screenshot showed OFF though default is ON (stale pref). Force ON once
+        // on upgrade; after that Jack's toggle choice persists.
+        if (!prefs().getBoolean("continuous_v5_default", false)) {
+            prefs().edit().putBoolean(KEY_CONTINUOUS, true)
+                    .putBoolean("continuous_v5_default", true).apply();
+        }
         return prefs().getBoolean(KEY_CONTINUOUS, true);
     }
 
@@ -418,9 +424,15 @@ public class JarvisCore {
                 status("\uD83D\uDC42 Wake word கேக்குறேன்: Ultron சொல்லுங்க");
                 orb(OrbView.STATE_IDLE);
                 main.postDelayed(this::listen, 600);
+            } else if (activityMode && continuousEnabled()) {
+                // Keep continuous listening armed; MainActivity.onResume restarts it.
+                // Do NOT auto-turn OFF after opening another app.
+                mode = MODE_COMMAND;
+                commandLoopActive = true;
+                status("🔁 தொடர்ந்து கேள் ON Jack. திரும்ப வந்தா கேக்கும்.");
+                orb(OrbView.STATE_IDLE);
             } else {
                 mode = MODE_IDLE;
-                commandLoopActive = false;
                 status("Ready Jack. Mic / bubble தட்டி பேசுங்க.");
                 orb(OrbView.STATE_IDLE);
             }
@@ -665,15 +677,9 @@ public class JarvisCore {
             }
             // command mode
             if (activityMode && commandLoopActive && continuousEnabled()) {
-                if (consecutiveErrors >= 8) {
-                    commandLoopActive = false;
-                    mode = MODE_IDLE;
-                    status("⏹ சத்தம் கேக்கல, நிறுத்திட்டேன் Jack. Mic தட்டி மறுபடி பேசுங்க.");
-                    orb(OrbView.STATE_IDLE);
-                    return;
-                }
+                // Never auto-OFF on errors: only Jack's toggle / stop word stops.
                 long delay = consecutiveErrors <= 3 ? 600
-                        : Math.min(4000, 900L * consecutiveErrors);
+                        : Math.min(6000, 900L * consecutiveErrors);
                 status("\uD83D\uDFE2 கேக்குறேன் Jack, பேசுங்க...");
                 scheduleRestart(delay);
             } else if (wakeActive) {
@@ -797,11 +803,18 @@ public class JarvisCore {
     public static String normalizeCommand(String raw) {
         if (raw == null) return "";
         String t = raw.toLowerCase(Locale.ROOT).trim();
+        // Dative suffix first: மில்க்குக்கு -> மில்க் ku, அண்ணாக்கு -> அண்ணா ku
+        // only first dative suffix (name); later words like நாளைக்கு stay intact
+        if (t.contains("குக்கு")) t = t.replaceFirst("குக்கு", " ku ");
+        else t = t.replaceFirst("க்கு", " ku ");
         String[][] map = {
             {"இன்ஸ்டாகிராம்", "instagram"}, {"இன்ஸ்டகிராம்", "instagram"},
             {"இன்ஸ்டாக்ராம்", "instagram"}, {"இன்ஸ்டா", "instagram"},
             {"யூடியூப்", "youtube"}, {"யூட்யூப்", "youtube"}, {"யூ டியூப்", "youtube"},
+            {"வாட்ஸ் அப்", "whatsapp"}, {"வாட்ஸ் ஆப்", "whatsapp"},
+            {"வாட்ஸ் அப", "whatsapp"}, {"வாட்ச் அப்", "whatsapp"},
             {"வாட்ஸ்அப்", "whatsapp"}, {"வாட்சப்", "whatsapp"}, {"வாட்ஸாப்", "whatsapp"},
+            {"வாட்ஸப்", "whatsapp"}, {"வாட்ஸ்", "whatsapp"},
             {"குரோம்", "chrome"}, {"கேமரா", "camera"},
             {"செட்டிங்ஸ்", "settings"}, {"செட்டிங்", "settings"},
             {"மேப்ஸ்", "maps"}, {"மேப்", "maps"},
@@ -810,12 +823,16 @@ public class JarvisCore {
             {"ப்ளே ஸ்டோர்", "play store"}, {"பிளேஸ்டோர்", "play store"},
             {"கால்குலேட்டர்", "calculator"}, {"கடிகாரம்", "clock"},
             {"டார்ச்", "torch"}, {"செல்ஃபி", "selfie"}, {"செல்பி", "selfie"},
-            {"அலாரம்", "alarm"}, {"ஓபன்", "open"}, {"திற", "open"},
+            {"அலாரம்", "alarm"}, {"ஓபன் பண்ணி", "open"}, {"ஓபன்", "open"}, {"திற", "open"},
             {"ஜார்விஸ்", "jarvis"}, {"ஜார்விஸ", "jarvis"},
             {"மில்க்", "milk"}, {"மில்க", "milk"},
             {"அல்ட்ரான்", "ultron"}, {"அல்ட்ரோன்", "ultron"}, {"ஃப்ரைடே", "friday"},
             {"whatsappல", "whatsapp la"}, {"வாட்ஸ்அப்ல", "whatsapp la"},
-            {"மெசேஜ்", "message"}, {"ரிமைண்டர்", "reminder"}, {"நோட்", "note"},
+            {"மெசேஜ்", "message"}, {"மெஸேஜ்", "message"}, {"மெசஜ்", "message"},
+            {"ஹாய்", "hi"}, {"ஹாய", "hi"}, {"ஹலோ", "hello"},
+            {"பண்ணுங்க", "pannu"}, {"பண்ணு", "pannu"}, {"பண்ணி", " "},
+            {"அனுப்பு", "anuppu"}, {"அனுப்புங்க", "anuppu"},
+            {"ரிமைண்டர்", "reminder"}, {"நோட்", "note"},
             {"பேட்டரி", "battery"}, {"பிரைட்னஸ்", "brightness"},
             {"வைஃபை", "wifi"}, {"வைபை", "wifi"}, {"புளூடூத்", "bluetooth"},
             {"கூகுள்", "google"}, {"தேடு", "search"}, {"பாட்டு", "song"},
@@ -823,8 +840,9 @@ public class JarvisCore {
         };
         for (String[] pair : map) t = t.replace(pair[0], pair[1]);
         t = t.replaceAll("[.,!?;:]+", " ").replaceAll("\\s+", " ").trim();
-        // strip wake words anywhere (never a contact/app)
-        t = t.replaceAll("(^|\\s)(hey\\s+)?(ultron|jarvis|milk|friday)(?=$|\\s)", " ")
+        // Strip wake words anywhere EXCEPT when followed by "ku" (contact name,
+        // e.g. "milk ku hi message pannu" — Milk is the contact here).
+        t = t.replaceAll("(^|\\s)(hey\\s+)?(ultron|jarvis|milk|friday)(?!\\s+ku\\b)(?=$|\\s)", " ")
                 .replaceAll("\\s+", " ").trim();
         return t;
     }
@@ -1129,7 +1147,7 @@ public class JarvisCore {
             try { tts.stop(); } catch (Exception ignored) { }
         }
         isSpeaking = false;
-        commandLoopActive = false;
+        if (!continuousEnabled()) commandLoopActive = false;
         followUpsLeft = 0;
         externalAppOpened = true;
         try {
@@ -1196,30 +1214,57 @@ public class JarvisCore {
         pendingMessage = "";
     }
 
-    /** Parse "whatsapp la <name> ku <msg> nu message pannu" -> [name, msg] or null. */
+    /** Parse WhatsApp/SMS in any order, Tamil script or Tanglish.
+     *  e.g. "whatsapp open milk ku hi message pannu" (from
+     *  வாட்ஸ் அப் ஓபன் பண்ணி மில்க்குக்கு ஹாய் மெசேஜ் பண்ணு),
+     *  "whatsapp la santhanam anna ku naalaikku varen nu message pannu",
+     *  "santhanam anna ku whatsapp la hi message pannu" -> [name, msg] or null. */
     public static String[] parseMessageCommand(String t) {
+        if (t == null) return null;
         String s = t.replace("whatsapp la", "whatsapp").replace("whatsapp-la", "whatsapp")
-                .replace("whatsappla", "whatsapp").trim();
-        s = s.replaceFirst("^(whatsapp|sms|message)\\s+", "");
-        s = s.replaceAll("\\s+(message|sms)\\s+(pannu|pannunga|anuppu|send).*$", "");
-        s = s.replaceAll("\\s+(pannu|pannunga|anuppu)$", "");
-        String[] parts = null;
-        String[] markers = {" ku ", " kku ", "-ku ", "க்கு ", "கு "};
-        for (String m : markers) {
-            int i = s.indexOf(m);
-            if (i > 0) { parts = new String[]{s.substring(0, i), s.substring(i + m.length())}; break; }
+                .replace("whatsappla", "whatsapp").replace("-", " ").trim();
+        String[] toks = s.split("\\s+");
+        java.util.Set<String> filler = new java.util.HashSet<>(java.util.Arrays.asList(
+                "whatsapp", "sms", "open", "la", "message", "msg"));
+        // find dative marker: "ku"/"kku" token, or name token ending -kku/-ku
+        int kuIdx = -1; String attachedName = null;
+        for (int i = 0; i < toks.length; i++) {
+            if (toks[i].equals("ku") || toks[i].equals("kku")) { kuIdx = i; break; }
+            if (toks[i].length() > 4 && (toks[i].endsWith("kku") || toks[i].endsWith("annakku"))) {
+                kuIdx = i; attachedName = toks[i].replaceAll("kku$", ""); break;
+            }
         }
-        if (parts == null) {
-            // "<name> <msg> nu" fallback: first two tokens name
-            String[] toks = s.split("\\s+");
-            if (toks.length >= 3) {
-                parts = new String[]{toks[0] + " " + toks[1],
-                        s.substring(toks[0].length() + toks[1].length() + 2)};
-            } else return null;
+        String name, msg;
+        if (kuIdx >= 0) {
+            StringBuilder nb = new StringBuilder();
+            for (int i = 0; i < kuIdx; i++) {
+                if (!filler.contains(toks[i])) nb.append(toks[i]).append(' ');
+            }
+            if (attachedName != null) nb.append(attachedName);
+            name = nb.toString().trim();
+            StringBuilder mb = new StringBuilder();
+            for (int i = kuIdx + 1; i < toks.length; i++) {
+                String w = toks[i];
+                if (filler.contains(w) || w.equals("pannu") || w.equals("pannunga")
+                        || w.equals("anuppu") || w.equals("send") || w.equals("nu")
+                        || w.equals("னு") || w.equals("என்று")) continue;
+                mb.append(w).append(' ');
+            }
+            msg = mb.toString().trim();
+        } else {
+            // fallback: strip channel/verbs, first two tokens name, rest message
+            StringBuilder rest = new StringBuilder();
+            for (String w : toks) {
+                if (filler.contains(w) || w.equals("pannu") || w.equals("anuppu")) continue;
+                rest.append(w).append(' ');
+            }
+            String[] rt = rest.toString().trim().split("\\s+");
+            if (rt.length < 3) return null;
+            name = rt[0] + " " + rt[1];
+            StringBuilder mb = new StringBuilder();
+            for (int i = 2; i < rt.length; i++) if (!rt[i].equals("nu")) mb.append(rt[i]).append(' ');
+            msg = mb.toString().trim();
         }
-        String name = parts[0].replaceAll("^(whatsapp|sms)\\s+", "").trim();
-        String msg = parts[1].replaceAll("\\s+(nu|னு|என்று|message|sms).*$", "").trim();
-        msg = msg.replaceAll("(-nu|\\s+nu|னு|என்று)$", "").trim();
         if (name.length() < 2 || msg.isEmpty()) return null;
         return new String[]{name, msg};
     }
@@ -1256,7 +1301,9 @@ public class JarvisCore {
             return true;
         }
         // WhatsApp / SMS message to contact
-        boolean waMsg = t.contains("whatsapp") && has(t, "message", "msg", "anuppu", "sollu", "சொல்லு");
+        boolean waMsg = t.contains("whatsapp")
+                && (has(t, "message", "msg", "anuppu", "sollu", "சொல்லு")
+                    || (t.contains(" ku ") && has(t, "pannu")));
         boolean smsMsg = has(t, "sms") && has(t, "message", "anuppu", "pannu");
         if (waMsg || smsMsg) {
             String[] parsed = parseMessageCommand(t);
@@ -1378,7 +1425,18 @@ public class JarvisCore {
         if (matches.isEmpty()) {
             List<ContactMatch> closest = closestNames(query, 3);
             if (closest.isEmpty()) {
-                reply("Jack, '" + query + "' அந்த பேர் contact-ல இல்ல.");
+                if (("whatsapp".equals(kind) || "sms".equals(kind))
+                        && message != null && !message.trim().isEmpty()) {
+                    // Something must happen: open share/send with text ready.
+                    if (listener != null) listener.onReply("செய்தது: '" + query
+                            + "' contact-ல இல்ல Jack. Message ready பண்ணி "
+                            + ("whatsapp".equals(kind) ? "WhatsApp" : "SMS")
+                            + " திறந்துட்டேன், யாருக்குனு நீங்க select பண்ணுங்க.");
+                    speak("Jack, அந்த பேர் contact-ல இல்ல. Message ready, யாருக்குனு select பண்ணுங்க.");
+                    openShareMessage(kind, message);
+                } else {
+                    reply("Jack, '" + query + "' அந்த பேர் contact-ல இல்ல.");
+                }
             } else {
                 pendingMatches = closest;
                 pendingKind = kind;
@@ -1435,6 +1493,26 @@ public class JarvisCore {
         i.putExtra("sms_body", message);
         if (listener != null) listener.onReply("செய்தது: SMS ready Jack, Send தட்டுங்க.");
         launchExternal(i, "SMS");
+    }
+
+    private void openShareMessage(String kind, String message) {
+        try {
+            if ("whatsapp".equals(kind)) {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.setPackage("com.whatsapp");
+                i.putExtra(Intent.EXTRA_TEXT, message);
+                if (launchExternal(i, "WhatsApp")) return;
+                launchExternal(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                        "https://wa.me/?text=" + Uri.encode(message))), "WhatsApp");
+            } else {
+                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"));
+                i.putExtra("sms_body", message);
+                launchExternal(i, "SMS");
+            }
+        } catch (Exception e) {
+            reply("Message திறக்க முடியல Jack.");
+        }
     }
 
     private void doReminder(String t) {

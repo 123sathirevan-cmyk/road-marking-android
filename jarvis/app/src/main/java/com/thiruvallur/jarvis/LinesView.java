@@ -16,7 +16,7 @@ import java.util.Random;
  * while listening, cyan/blue pulse while speaking. Pauses when detached.
  */
 public class LinesView extends View {
-    private static final int COUNT = 42;
+    private static final int COUNT = 80;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random(7);
@@ -43,7 +43,7 @@ public class LinesView extends View {
         for (int i = 0; i < COUNT; i++) {
             x[i] = random.nextFloat();
             y[i] = random.nextFloat();
-            len[i] = 0.06f + random.nextFloat() * 0.22f;
+            len[i] = 0.10f + random.nextFloat() * 0.34f;
             speed[i] = 0.35f + random.nextFloat() * 0.9f;
             drift[i] = (random.nextFloat() - 0.5f) * 0.25f;
         }
@@ -80,9 +80,9 @@ public class LinesView extends View {
     }
 
     private float speedFactor() {
-        if (state == OrbView.STATE_LISTENING) return 2.6f;
-        if (state == OrbView.STATE_SPEAKING) return 2.0f + 0.7f * (float) Math.sin(phase * 2);
-        return 0.55f;
+        if (state == OrbView.STATE_LISTENING) return 4.2f;
+        if (state == OrbView.STATE_SPEAKING) return 3.4f + 1.1f * (float) Math.sin(phase * 2);
+        return 1.1f;
     }
 
     private void step() {
@@ -109,15 +109,15 @@ public class LinesView extends View {
         paint.setColor(Color.parseColor("#04121F"));
         canvas.drawRect(0, 0, w, h, paint);
 
-        int baseAlpha = state == OrbView.STATE_IDLE ? 70
-                : state == OrbView.STATE_LISTENING ? 190 : 215;
+        int baseAlpha = state == OrbView.STATE_IDLE ? 150
+                : state == OrbView.STATE_LISTENING ? 255 : 255;
         String[] colors;
         if (state == OrbView.STATE_LISTENING) {
             colors = new String[]{"#3DFF88", "#00E5FF", "#7DF9FF"};
         } else if (state == OrbView.STATE_SPEAKING) {
             colors = new String[]{"#00D4FF", "#4D7CFF", "#BFF3FF"};
         } else {
-            colors = new String[]{"#0E6E8C", "#00A8CC", "#35E0FF"};
+            colors = new String[]{"#00A8CC", "#35E0FF", "#7DF9FF"};
         }
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -131,16 +131,16 @@ public class LinesView extends View {
                     : 1f;
             // glow pass
             paint.setColor(Color.parseColor(colors[i % colors.length]));
-            paint.setAlpha((int) (baseAlpha * 0.28f * pulse));
-            paint.setStrokeWidth(7f);
+            paint.setAlpha((int) (baseAlpha * 0.45f * pulse));
+            paint.setStrokeWidth(11f);
             canvas.drawLine(ex, ey, sx, sy, paint);
             // bright core, fading tail simulated with shorter segment
             paint.setAlpha((int) (baseAlpha * pulse));
-            paint.setStrokeWidth(2.2f);
+            paint.setStrokeWidth(3.4f);
             canvas.drawLine(ex + (sx - ex) * 0.45f, ey + (sy - ey) * 0.45f, sx, sy, paint);
             // head dot
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(sx, sy, 2.6f, paint);
+            canvas.drawCircle(sx, sy, 4f, paint);
             paint.setStyle(Paint.Style.STROKE);
         }
     }
