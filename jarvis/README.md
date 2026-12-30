@@ -1,4 +1,4 @@
-# Milk Jarvis (personal assistant v1)
+# Milk Jarvis (personal assistant v2)
 
 Jack's standalone Android Jarvis: floating round bubble over other apps,
 tap to talk in Tamil/Tanglish, Tamil spoken replies.
@@ -17,3 +17,11 @@ services/internet; bubble needs overlay ("display over other apps") permission.
 v1 also: torch on/off, volume full/up/down/mute, selfie with spoken
 3-2-1 countdown then front camera opens (tap shutter; auto-capture later),
 alarm by voice (alarm 7 mani), optional "Jarvis"/"Milk" command prefix.
+
+v2 (1.1): glowing orb logo bubble + launcher icon (no mic glyph, pulses when
+listening/speaking); Tamil TTS voice picker ("குரல் மாத்து" cycles voices,
+saved); continuous listening after each answer until "நிறுத்து"/stop;
+background wake word in bubble service ("Jarvis" / "Milk" / ஜார்விஸ் / மில்க்
+-> "சொல்லுங்க Jack" -> command -> back to wake listening; battery note in app);
+robust call-by-name (fuzzy + Tamil transliteration matching, multiple-match
+choice, permission status line, contact test). Addresses Jack as "Jack".

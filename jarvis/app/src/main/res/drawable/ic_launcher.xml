@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Milk Jarvis logo: glowing concentric cyan rings + center dot (same as bubble orb) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -8,9 +9,21 @@
         android:fillColor="#04121F"
         android:pathData="M0,0h108v108h-108z" />
     <path
+        android:fillColor="#06283D"
+        android:pathData="M54,8a46,46 0,1 0,0.01 0z" />
+    <path
         android:fillColor="#00D4FF"
-        android:pathData="M54,14a40,40 0,1 0,0.01 0zM54,24a30,30 0,1 1,-0.01 0z" />
+        android:pathData="M54,10a44,44 0,1 0,0.01 0zM54,15.5a38.5,38.5 0,1 1,-0.01 0z" />
+    <path
+        android:fillColor="#35E0FF"
+        android:pathData="M54,21a33,33 0,1 0,0.01 0zM54,24.5a29.5,29.5 0,1 1,-0.01 0z" />
     <path
         android:fillColor="#7DF9FF"
-        android:pathData="M54,38a16,16 0,1 0,0.01 0z" />
+        android:pathData="M54,30a24,24 0,1 0,0.01 0zM54,34.5a19.5,19.5 0,1 1,-0.01 0z" />
+    <path
+        android:fillColor="#BFF3FF"
+        android:pathData="M54,39a15,15 0,1 0,0.01 0zM54,42a12,12 0,1 1,-0.01 0z" />
+    <path
+        android:fillColor="#E8FBFF"
+        android:pathData="M54,47a7,7 0,1 0,0.01 0z" />
 </vector>

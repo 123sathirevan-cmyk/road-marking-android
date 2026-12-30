@@ -7,22 +7,85 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.IBinder;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.TextView;
 import android.widget.Toast;
 
-public class BubbleService extends Service {
+public class BubbleService extends Service implements JarvisCore.Listener {
     private WindowManager windowManager;
-    private TextView bubble;
+    private OrbView bubble;
     private WindowManager.LayoutParams params;
+    private static BubbleService instance;
+    private static boolean activityForeground = false;
+    private JarvisCore core;
+
+    public static void setActivityForeground(boolean foreground) {
+        activityForeground = foreground;
+    }
+
+    /** Activity in front: pause background wake listening. */
+    public static void pauseWake() {
+        BubbleService svc = instance;
+        if (svc != null && svc.core != null) svc.core.pauseListening();
+    }
+
+    /** Activity backgrounded: resume wake-word listening if enabled. */
+    public static void resumeWake() {
+        BubbleService svc = instance;
+        if (svc != null) svc.maybeStartWake();
+    }
+
+    /** Wake toggle changed in app settings. */
+    public static void applyWakeSetting() {
+        BubbleService svc = instance;
+        if (svc == null || svc.core == null) return;
+        if (svc.core.wakeEnabled()) {
+            svc.maybeStartWake();
+        } else {
+            svc.core.stopWake();
+        }
+    }
+
+    private void maybeStartWake() {
+        if (core == null || activityForeground || !core.wakeEnabled()) return;
+        core.resumeListening();
+        core.startWakeMode();
+    }
+
+    // JarvisCore.Listener (background: orb pulse + short toast for replies)
+    @Override public void onStatus(String text) { }
+    @Override public void onHeard(String text) { }
+    @Override public void onReply(String text) {
+        if (bubble != null) {
+            bubble.post(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+        }
+    }
+    @Override public void onVoiceChanged(String label, boolean hasTamilVoice) { }
+    @Override public void onOrbState(int state) {
+        if (bubble != null) bubble.post(() -> bubble.setOrbState(state));
+    }
+    @Override public void onNeedPermissions() {
+        if (bubble != null) {
+            bubble.post(() -> Toast.makeText(this,
+                    "Mic permission தேவை Jack. Bubble தட்டி app-ல Allow குடுங்க.",
+                    Toast.LENGTH_LONG).show());
+        }
+    }
+    @Override public void onBubbleOnRequest() { }
+    @Override public void onBubbleOffRequest() { stopSelf(); }
+
+    /** MainActivity reports listening/speaking so the bubble orb pulses. */
+    public static void setOrbState(int state) {
+        BubbleService svc = instance;
+        if (svc != null && svc.bubble != null) {
+            svc.bubble.post(() -> svc.bubble.setOrbState(state));
+        }
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -31,10 +94,15 @@ public class BubbleService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        instance = this;
         startAsForeground();
         if (bubble == null) {
             showBubble();
         }
+        if (core == null) {
+            core = new JarvisCore(this, this);
+        }
+        maybeStartWake();
         return START_STICKY;
     }
 
@@ -56,7 +124,7 @@ public class BubbleService extends Service {
                 : new Notification.Builder(this);
         Notification notification = builder
                 .setContentTitle("Milk Jarvis ready")
-                .setContentText("Bubble தட்டி பேசுங்க Jack sir")
+                .setContentText("'Jarvis' / 'Milk' சொல்லுங்க, அல்லது bubble தட்டுங்க Jack")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentIntent(pending)
                 .setOngoing(true)
@@ -64,7 +132,8 @@ public class BubbleService extends Service {
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(101, notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                                | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             } else {
                 startForeground(101, notification);
             }
@@ -82,19 +151,10 @@ public class BubbleService extends Service {
             stopSelf();
             return;
         }
-        bubble = new TextView(this);
-        bubble.setText("\uD83C\uDFA4");
-        bubble.setTextSize(26);
-        bubble.setTextColor(Color.WHITE);
-        bubble.setGravity(Gravity.CENTER);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(Color.parseColor("#0077B6"));
-        bg.setStroke(4, Color.parseColor("#7DF9FF"));
-        bubble.setBackground(bg);
-        bubble.setContentDescription("Jarvis bubble. Tap to talk, long press to close.");
+        bubble = new OrbView(this);
+        bubble.setContentDescription("Jarvis orb. Tap to talk, long press to close.");
 
-        int size = (int) (64 * getResources().getDisplayMetrics().density);
+        int size = (int) (72 * getResources().getDisplayMetrics().density);
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
@@ -158,7 +218,7 @@ public class BubbleService extends Service {
         try {
             windowManager.addView(bubble, params);
         } catch (Exception e) {
-            Toast.makeText(this, "Bubble permission தேவை Jack sir",
+            Toast.makeText(this, "Bubble permission தேவை Jack",
                     Toast.LENGTH_LONG).show();
             stopSelf();
         }
@@ -166,6 +226,11 @@ public class BubbleService extends Service {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
+        if (core != null) {
+            core.shutdown();
+            core = null;
+        }
         if (bubble != null && windowManager != null) {
             try {
                 windowManager.removeView(bubble);

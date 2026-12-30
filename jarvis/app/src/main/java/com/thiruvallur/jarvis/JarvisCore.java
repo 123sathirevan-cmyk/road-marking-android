@@ -1,0 +1,1317 @@
+package com.thiruvallur.jarvis;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.ContactsContract;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Shared Jarvis brain used by MainActivity (continuous command mode) and
+ * BubbleService (background wake-word mode: "Jarvis / Milk" -> command).
+ */
+public class JarvisCore {
+    public interface Listener {
+        void onStatus(String text);
+        void onHeard(String text);
+        void onReply(String text);
+        void onVoiceChanged(String label, boolean hasTamilVoice);
+        void onOrbState(int state);
+        void onNeedPermissions();
+        void onBubbleOnRequest();
+        void onBubbleOffRequest();
+    }
+
+    public static final String PREFS = "milk_jarvis";
+    public static final String KEY_VOICE = "voice_name";
+    public static final String KEY_CONTINUOUS = "continuous";
+    public static final String KEY_WAKE = "wake_word";
+
+    private static final int MODE_IDLE = 0;
+    private static final int MODE_WAKE = 1;
+    private static final int MODE_COMMAND = 2;
+
+    private final Context ctx;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Listener listener;
+
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private final List<Voice> voiceCandidates = new ArrayList<>();
+    private int voiceIndex = -1;
+    private boolean hasTamilVoice = false;
+    private int utteranceSeq = 0;
+
+    private SpeechRecognizer recognizer;
+    private int mode = MODE_IDLE;
+    private boolean wakeActive = false;
+    private boolean commandLoopActive = false;   // activity continuous mode
+    private boolean activityMode = false;        // true: keep listening; false: wake service
+    private int followUpsLeft = 0;
+    private boolean isListening = false;
+    private boolean isSpeaking = false;
+    private boolean greeted = false;
+    private int consecutiveErrors = 0;
+    private boolean torchOn = false;
+    private boolean shutdown = false;
+    private boolean suspended = false;
+
+    private List<ContactMatch> pendingMatches = null;
+
+    private static class ContactMatch {
+        final String name;
+        final String number;
+        int score;
+        ContactMatch(String name, String number) {
+            this.name = name;
+            this.number = number;
+        }
+    }
+
+    public JarvisCore(Context context, Listener listener) {
+        this.ctx = context.getApplicationContext();
+        this.listener = listener;
+        initTts();
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+        if (listener != null) {
+            listener.onVoiceChanged(voiceLabel(), hasTamilVoice);
+        }
+    }
+
+    public SharedPreferences prefs() {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public boolean continuousEnabled() {
+        return prefs().getBoolean(KEY_CONTINUOUS, true);
+    }
+
+    public boolean wakeEnabled() {
+        return prefs().getBoolean(KEY_WAKE, true);
+    }
+
+    // ---------- UI callbacks ----------
+    private void status(String text) {
+        if (listener != null) listener.onStatus(text);
+    }
+
+    private void heard(String text) {
+        if (listener != null) listener.onHeard(text);
+    }
+
+    private void orb(int state) {
+        if (listener != null) listener.onOrbState(state);
+        BubbleService.setOrbState(state);
+    }
+
+    // ---------- TTS / voice ----------
+    private void initTts() {
+        tts = new TextToSpeech(ctx, status -> {
+            if (status == TextToSpeech.SUCCESS && tts != null && !shutdown) {
+                tts.setPitch(1.05f);
+                tts.setSpeechRate(0.95f);
+                collectVoices();
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override public void onStart(String id) {
+                        main.post(() -> {
+                            isSpeaking = true;
+                            orb(OrbView.STATE_SPEAKING);
+                            status("\uD83D\uDD0A பேசுறேன்...");
+                        });
+                    }
+                    @Override public void onDone(String id) {
+                        main.post(() -> {
+                            isSpeaking = false;
+                            afterSpeaking();
+                        });
+                    }
+                    @Override public void onError(String id) {
+                        main.post(() -> {
+                            isSpeaking = false;
+                            afterSpeaking();
+                        });
+                    }
+                });
+                ttsReady = true;
+                if (listener != null) {
+                    listener.onVoiceChanged(voiceLabel(), hasTamilVoice);
+                }
+            }
+        });
+    }
+
+    private void collectVoices() {
+        voiceCandidates.clear();
+        hasTamilVoice = false;
+        try {
+            Set<Voice> voices = tts.getVoices();
+            if (voices != null) {
+                List<Voice> tamil = new ArrayList<>();
+                List<Voice> indian = new ArrayList<>();
+                for (Voice v : voices) {
+                    if (v == null || v.getLocale() == null) continue;
+                    String lang = v.getLocale().getLanguage();
+                    String country = v.getLocale().getCountry();
+                    if ("ta".equals(lang)) {
+                        tamil.add(v);
+                        hasTamilVoice = true;
+                    } else if ("IN".equals(country)
+                            || "hi".equals(lang) || "te".equals(lang)
+                            || "ml".equals(lang) || "kn".equals(lang)) {
+                        indian.add(v);
+                    }
+                }
+                Comparator<Voice> byQuality = (a, b) -> {
+                    int qa = a.getQuality() - (a.isNetworkConnectionRequired() ? 150 : 0)
+                            + (femaleHint(a) ? 60 : 0);
+                    int qb = b.getQuality() - (b.isNetworkConnectionRequired() ? 150 : 0)
+                            + (femaleHint(b) ? 60 : 0);
+                    if (qa != qb) return qb - qa;
+                    return a.getLatency() - b.getLatency();
+                };
+                Collections.sort(tamil, byQuality);
+                Collections.sort(indian, byQuality);
+                voiceCandidates.addAll(tamil);
+                voiceCandidates.addAll(indian);
+            }
+        } catch (Exception ignored) {
+        }
+        if (!voiceCandidates.isEmpty()) {
+            String saved = prefs().getString(KEY_VOICE, null);
+            voiceIndex = 0;
+            if (saved != null) {
+                for (int i = 0; i < voiceCandidates.size(); i++) {
+                    if (saved.equals(voiceCandidates.get(i).getName())) {
+                        voiceIndex = i;
+                        break;
+                    }
+                }
+            }
+            applyVoice(voiceCandidates.get(voiceIndex), false);
+        } else {
+            int result = tts.setLanguage(new Locale("ta", "IN"));
+            if (result == TextToSpeech.LANG_MISSING_DATA
+                    || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                hasTamilVoice = false;
+                tts.setLanguage(new Locale("en", "IN"));
+            } else {
+                hasTamilVoice = true;
+            }
+            tts.setPitch(1.05f);
+            tts.setSpeechRate(0.95f);
+        }
+    }
+
+    private boolean femaleHint(Voice v) {
+        String n = v.getName() == null ? "" : v.getName().toLowerCase(Locale.ROOT);
+        return n.contains("female") || n.contains("-f-") || n.endsWith("-f")
+                || n.contains("woman") || n.contains("girl");
+    }
+
+    private void applyVoice(Voice v, boolean save) {
+        if (tts == null || v == null) return;
+        try {
+            tts.setLanguage(v.getLocale());
+            tts.setVoice(v);
+        } catch (Exception ignored) {
+        }
+        tts.setPitch(1.05f);
+        tts.setSpeechRate(0.95f);
+        if (save) {
+            prefs().edit().putString(KEY_VOICE, v.getName()).apply();
+        }
+        if (listener != null) {
+            listener.onVoiceChanged(voiceLabel(), hasTamilVoice);
+        }
+    }
+
+    public String voiceLabel() {
+        if (voiceCandidates.isEmpty() || voiceIndex < 0
+                || voiceIndex >= voiceCandidates.size()) {
+            return hasTamilVoice ? "குரல்: Tamil (phone default)"
+                    : "⚠ Tamil குரல் phone-ல இல்ல Jack";
+        }
+        Voice v = voiceCandidates.get(voiceIndex);
+        return "குரல்: " + v.getName() + " (" + v.getLocale().toLanguageTag() + ")"
+                + (hasTamilVoice ? "" : " ⚠ Tamil குரல் இல்ல");
+    }
+
+    public boolean hasTamilVoice() {
+        return hasTamilVoice;
+    }
+
+    /** Cycle to next voice and speak a sample. */
+    public void cycleVoice() {
+        if (voiceCandidates.isEmpty()) {
+            reply("Jack, இந்த phone-ல Tamil குரல் இல்ல. கீழ இருக்குற button தட்டி "
+                    + "Text-to-speech settings-ல Tamil voice download பண்ணுங்க.");
+            return;
+        }
+        voiceIndex = (voiceIndex + 1) % voiceCandidates.size();
+        applyVoice(voiceCandidates.get(voiceIndex), true);
+        speak("வணக்கம் Jack, இந்த குரல் நல்லா இருக்கா?");
+    }
+
+    public void openTtsSettings() {
+        try {
+            Intent i = new Intent("com.android.settings.TTS_SETTINGS");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) {
+            try {
+                Intent i = new Intent(Settings.ACTION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void speak(String text) {
+        if (ttsReady && tts != null) {
+            isSpeaking = true;
+            orb(OrbView.STATE_SPEAKING);
+            status("\uD83D\uDD0A பேசுறேன்...");
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null,
+                    "jarvis_" + (++utteranceSeq));
+        } else {
+            main.postDelayed(this::afterSpeaking, 600);
+        }
+    }
+
+    private void speakQueued(String text) {
+        if (ttsReady && tts != null) {
+            tts.speak(text, TextToSpeech.QUEUE_ADD, null,
+                    "jarvis_" + (++utteranceSeq));
+        }
+    }
+
+    private void reply(String text) {
+        if (listener != null) listener.onReply(text);
+        speak(text);
+    }
+
+    private void afterSpeaking() {
+        if (shutdown || suspended) return;
+        if (mode == MODE_COMMAND) {
+            if (activityMode && commandLoopActive && continuousEnabled()) {
+                main.postDelayed(this::listen, 350);
+            } else if (!activityMode && followUpsLeft > 0) {
+                followUpsLeft--;
+                main.postDelayed(this::listen, 350);
+            } else if (wakeActive) {
+                mode = MODE_WAKE;
+                status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+                orb(OrbView.STATE_IDLE);
+                main.postDelayed(this::listen, 400);
+            } else {
+                mode = MODE_IDLE;
+                status("Ready Jack. Mic / bubble தட்டி பேசுங்க.");
+                orb(OrbView.STATE_IDLE);
+            }
+        } else if (mode == MODE_WAKE) {
+            main.postDelayed(this::listen, 400);
+        } else {
+            orb(OrbView.STATE_IDLE);
+        }
+    }
+
+    // ---------- Listening modes ----------
+    /** Activity: continuous command listening until stop. */
+    public void startCommandMode() {
+        suspended = false;
+        activityMode = true;
+        commandLoopActive = true;
+        mode = MODE_COMMAND;
+        consecutiveErrors = 0;
+        if (checkPerm(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            if (listener != null) listener.onNeedPermissions();
+            reply("Mic permission குடுங்க Jack, அப்புறம் பேசலாம்.");
+            return;
+        }
+        if (!greeted) {
+            greeted = true;
+            if (listener != null) {
+                listener.onReply("வணக்கம் Jack, என்ன செய்யணும்?");
+            }
+            speak("வணக்கம் Jack, நான் உங்க assistant, என்ன செய்யணும்?");
+        } else {
+            listen();
+        }
+    }
+
+    /** Service: background wake-word listening. */
+    public void startWakeMode() {
+        suspended = false;
+        activityMode = false;
+        wakeActive = true;
+        mode = MODE_WAKE;
+        consecutiveErrors = 0;
+        status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+        listen();
+    }
+
+    public boolean isWakeActive() {
+        return wakeActive;
+    }
+
+    public boolean isCommandLoopActive() {
+        return commandLoopActive && mode == MODE_COMMAND;
+    }
+
+    /** Mic/bubble tap toggle for activity. */
+    public void toggleCommandMode() {
+        if (commandLoopActive || isListening) {
+            stopCommandLoop(true);
+        } else {
+            startCommandMode();
+        }
+    }
+
+    public void stopCommandLoop(boolean speakMsg) {
+        commandLoopActive = false;
+        followUpsLeft = 0;
+        cancelListening();
+        if (wakeActive && !activityMode) {
+            mode = MODE_WAKE;
+        } else {
+            mode = MODE_IDLE;
+        }
+        status("⏹ நிறுத்திட்டேன் Jack");
+        orb(OrbView.STATE_IDLE);
+        if (speakMsg) {
+            // speak without restarting listening
+            int savedMode = mode;
+            mode = MODE_IDLE;
+            speak("சரி Jack, நிறுத்திட்டேன்.");
+            mode = savedMode;
+            if (mode == MODE_WAKE) {
+                main.postDelayed(this::listen, 1600);
+            }
+        }
+    }
+
+    /** Pause everything (activity went background / service paused). */
+    public void pauseListening() {
+        suspended = true;
+        cancelListening();
+        if (tts != null) {
+            try { tts.stop(); } catch (Exception ignored) { }
+        }
+        isSpeaking = false;
+    }
+
+    public void resumeListening() {
+        suspended = false;
+    }
+
+    public void stopWake() {
+        wakeActive = false;
+        if (mode == MODE_WAKE) {
+            mode = MODE_IDLE;
+            cancelListening();
+        }
+    }
+
+    public void shutdown() {
+        shutdown = true;
+        wakeActive = false;
+        commandLoopActive = false;
+        mode = MODE_IDLE;
+        if (recognizer != null) {
+            try { recognizer.destroy(); } catch (Exception ignored) { }
+            recognizer = null;
+        }
+        if (tts != null) {
+            try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { }
+            tts = null;
+        }
+    }
+
+    private int checkPerm(String perm) {
+        return ctx.checkSelfPermission(perm);
+    }
+
+    private void cancelListening() {
+        isListening = false;
+        if (recognizer != null) {
+            try { recognizer.cancel(); } catch (Exception ignored) { }
+        }
+    }
+
+    private void listen() {
+        if (shutdown || suspended || mode == MODE_IDLE || isSpeaking) return;
+        if (checkPerm(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            if (listener != null) listener.onNeedPermissions();
+            status("Mic permission தேவை Jack");
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+            status("Voice service இல்ல Jack. Google app update பண்ணுங்க.");
+            if (listener != null) {
+                listener.onReply("இந்த phone-ல voice கேக்கும் service இல்ல Jack.");
+            }
+            return;
+        }
+        if (recognizer == null) {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(ctx);
+            recognizer.setRecognitionListener(recognitionListener);
+        }
+        try { recognizer.cancel(); } catch (Exception ignored) { }
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ta-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ta-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500);
+        try {
+            isListening = true;
+            recognizer.startListening(intent);
+            if (mode == MODE_COMMAND) {
+                status("\uD83D\uDFE2 கேக்குறேன் Jack, பேசுங்க...");
+                orb(OrbView.STATE_LISTENING);
+            }
+        } catch (Exception e) {
+            isListening = false;
+            scheduleRestart(900);
+        }
+    }
+
+    private void scheduleRestart(long delayMs) {
+        if (shutdown || suspended || mode == MODE_IDLE) return;
+        main.postDelayed(() -> {
+            if (!isSpeaking) listen();
+        }, delayMs);
+    }
+
+    private final RecognitionListener recognitionListener = new RecognitionListener() {
+        @Override public void onReadyForSpeech(Bundle params) {
+            if (mode == MODE_COMMAND) {
+                status("\uD83D\uDFE2 கேக்குறேன் Jack, பேசுங்க...");
+                orb(OrbView.STATE_LISTENING);
+            }
+        }
+        @Override public void onBeginningOfSpeech() { }
+        @Override public void onRmsChanged(float rmsdB) { }
+        @Override public void onBufferReceived(byte[] buffer) { }
+        @Override public void onEndOfSpeech() {
+            if (mode == MODE_COMMAND) status("புரிஞ்சுக்குறேன்...");
+        }
+        @Override public void onError(int error) {
+            isListening = false;
+            if (shutdown || mode == MODE_IDLE || isSpeaking) return;
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                if (listener != null) listener.onNeedPermissions();
+                status("Mic permission தேவை Jack");
+                return;
+            }
+            consecutiveErrors++;
+            if (mode == MODE_WAKE) {
+                // quiet background retry with backoff, no beep-spam replies
+                long delay = Math.min(5000, 700L * consecutiveErrors);
+                scheduleRestart(delay);
+                return;
+            }
+            // command mode
+            if (activityMode && commandLoopActive && continuousEnabled()) {
+                if (consecutiveErrors >= 8) {
+                    commandLoopActive = false;
+                    mode = MODE_IDLE;
+                    status("⏹ சத்தம் கேக்கல, நிறுத்திட்டேன் Jack. Mic தட்டி மறுபடி பேசுங்க.");
+                    orb(OrbView.STATE_IDLE);
+                    return;
+                }
+                long delay = consecutiveErrors <= 3 ? 600
+                        : Math.min(4000, 900L * consecutiveErrors);
+                status("\uD83D\uDFE2 கேக்குறேன் Jack, பேசுங்க...");
+                scheduleRestart(delay);
+            } else if (wakeActive) {
+                // no follow-up command heard -> back to wake listening
+                mode = MODE_WAKE;
+                followUpsLeft = 0;
+                status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+                orb(OrbView.STATE_IDLE);
+                scheduleRestart(600);
+            } else {
+                mode = MODE_IDLE;
+                status("Ready Jack. Mic தட்டி பேசுங்க.");
+                orb(OrbView.STATE_IDLE);
+            }
+        }
+        @Override public void onResults(Bundle results) {
+            isListening = false;
+            ArrayList<String> matches = results.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION);
+            String text = (matches != null && !matches.isEmpty()) ? matches.get(0) : "";
+            if (text == null) text = "";
+            text = text.trim();
+            if (mode == MODE_WAKE) {
+                String rest = wakeRest(text);
+                if (rest != null) {
+                    onWakeDetected(rest);
+                } else {
+                    consecutiveErrors = 0;
+                    scheduleRestart(350);
+                }
+                return;
+            }
+            if (text.isEmpty()) {
+                onError(SpeechRecognizer.ERROR_NO_MATCH);
+                return;
+            }
+            consecutiveErrors = 0;
+            handleCommand(text);
+        }
+        @Override public void onPartialResults(Bundle partialResults) {
+            ArrayList<String> matches = partialResults.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION);
+            if (matches == null || matches.isEmpty()) return;
+            String text = matches.get(0);
+            if (text == null || text.trim().isEmpty()) return;
+            if (mode == MODE_WAKE) {
+                String rest = wakeRest(text.trim());
+                if (rest != null && rest.length() >= 3) {
+                    // wake word + command already spoken together
+                    cancelListening();
+                    onWakeDetected(rest);
+                }
+            } else if (mode == MODE_COMMAND) {
+                heard("கேக்குறேன்: " + text.trim());
+            }
+        }
+        @Override public void onEvent(int eventType, Bundle params) { }
+    };
+
+    /** Returns text after wake word, "" if only wake word, null if no wake word. */
+    private String wakeRest(String text) {
+        String lower = text.toLowerCase(Locale.ROOT).trim();
+        String[] wakes = {"jarvis", "milk", "ஜார்விஸ்", "மில்க்", "ஜார்விஸ", "மில்க"};
+        for (String w : wakes) {
+            int idx = lower.indexOf(w);
+            if (idx >= 0 && idx <= 6) {
+                String rest = text.substring(Math.min(text.length(), idx + w.length()))
+                        .replaceFirst("^[\\s,.:!-]+", "").trim();
+                return rest;
+            }
+        }
+        return null;
+    }
+
+    private void onWakeDetected(String rest) {
+        consecutiveErrors = 0;
+        mode = MODE_COMMAND;
+        followUpsLeft = 2;
+        orb(OrbView.STATE_LISTENING);
+        if (rest != null && rest.length() >= 3) {
+            heard("கேட்டது: " + rest);
+            handleCommand(rest);
+        } else {
+            status("\uD83D\uDFE2 சொல்லுங்க Jack");
+            if (listener != null) listener.onReply("சொல்லுங்க Jack");
+            speak("சொல்லுங்க Jack");
+            // afterSpeaking() will start command listening (followUpsLeft > 0)
+        }
+    }
+
+    // ---------- Commands ----------
+    private List<Double> numbersIn(String text) {
+        List<Double> numbers = new ArrayList<>();
+        Matcher m = Pattern.compile("\\d+(?:\\.\\d+)?").matcher(text);
+        while (m.find()) {
+            try { numbers.add(Double.parseDouble(m.group())); }
+            catch (Exception ignored) { }
+        }
+        return numbers;
+    }
+
+    private boolean has(String text, String... keys) {
+        for (String k : keys) {
+            if (text.contains(k)) return true;
+        }
+        return false;
+    }
+
+    public void handleTyped(String text) {
+        activityMode = true;
+        if (continuousEnabled()) {
+            commandLoopActive = true;
+            mode = MODE_COMMAND;
+        }
+        handleCommand(text);
+    }
+
+    public void handleCommand(String raw) {
+        String heardText = raw == null ? "" : raw.trim();
+        heard("கேட்டது: " + heardText);
+        String t = heardText.toLowerCase(Locale.ROOT);
+        t = t.replaceFirst("^(hey\\s+)?(jarvis|milk|ஜார்விஸ்|மில்க்)[,\\s]+", "");
+
+        if (has(t, "bubble off", "bubble close", "பபுள் ஆஃப்", "வட்டம் மூடு")) {
+            commandLoopActive = false;
+            followUpsLeft = 0;
+            if (listener != null) listener.onBubbleOffRequest();
+            mode = MODE_IDLE;
+            reply("Bubble off பண்ணிட்டேன் Jack.");
+            return;
+        }
+        if (isStopCommand(t)) {
+            stopCommandLoop(true);
+            return;
+        }
+        if (pendingMatches != null && tryPendingSelection(t)) {
+            return;
+        }
+        if (has(t, "bubble on", "பபுள் ஆன்")) {
+            if (listener != null) listener.onBubbleOnRequest();
+            reply("Bubble ON பண்றேன் Jack.");
+            return;
+        }
+        if (has(t, "youtube", "யூடியூப்", "யூட்யூப்")) {
+            openApp("YouTube", "com.google.android.youtube", "https://www.youtube.com");
+            return;
+        }
+        if (has(t, "whatsapp", "வாட்ஸ்அப்", "வாட்சப்")) {
+            openApp("WhatsApp", "com.whatsapp", "https://www.whatsapp.com");
+            return;
+        }
+        if (has(t, "instagram", "இன்ஸ்டாகிராம்", "insta")) {
+            openApp("Instagram", "com.instagram.android", "https://www.instagram.com");
+            return;
+        }
+        if (has(t, "chrome", "browser", "குரோம்")) {
+            openApp("Chrome", "com.android.chrome", "https://www.google.com");
+            return;
+        }
+        if (has(t, "selfie", "செல்ஃபி", "செல்பி", "photo edu", "போட்டோ எடு")) {
+            doSelfieCountdown();
+            return;
+        }
+        if (has(t, "alarm", "அலாரம்") && !numbersIn(t).isEmpty()) {
+            doAlarm(t);
+            return;
+        }
+        if (has(t, "camera", "கேமரா")) {
+            try {
+                Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                reply("Camera திறந்துட்டேன் Jack.");
+            } catch (Exception e) {
+                reply("Camera திறக்க முடியல Jack.");
+            }
+            return;
+        }
+        if (has(t, "settings", "செட்டிங்ஸ்")) {
+            try {
+                Intent i = new Intent(Settings.ACTION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                reply("Settings திறந்துட்டேன் Jack.");
+            } catch (Exception e) {
+                reply("Settings திறக்க முடியல Jack.");
+            }
+            return;
+        }
+        if (has(t, "play store", "playstore", "பிளே ஸ்டோர்")) {
+            openApp("Play Store", "com.android.vending", "https://play.google.com/store");
+            return;
+        }
+        if (has(t, "maps", "map", "மேப்", "வழி")) {
+            openApp("Maps", "com.google.android.apps.maps", "https://maps.google.com");
+            return;
+        }
+        if (has(t, "gmail", "mail", "ஜிமெயில்", "மெயில்")) {
+            openApp("Gmail", "com.google.android.gm", "https://mail.google.com");
+            return;
+        }
+        if (has(t, "drive", "டிரைவ்")) {
+            openApp("Drive", "com.google.android.apps.docs", "https://drive.google.com");
+            return;
+        }
+        if (has(t, "calculator", "கால்குலேட்டர்")) {
+            openApp("Calculator", "com.google.android.calculator", null);
+            return;
+        }
+        if (has(t, "clock", "alarm", "அலாரம்", "கடிகாரம்")) {
+            try {
+                Intent i = new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                reply("Clock திறந்துட்டேன் Jack.");
+            } catch (Exception e) {
+                openApp("Clock", "com.google.android.deskclock", null);
+            }
+            return;
+        }
+        if (has(t, "torch", "flash", "டார்ச்", "விளக்கு")) {
+            boolean turnOn = !has(t, "off", "ஆஃப்", "அணை");
+            setTorch(turnOn);
+            return;
+        }
+        if (has(t, "volume", "sound", "சத்தம்", "வால்யூம்")) {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                if (has(t, "full", "max", "முழு", "ஃபுல்")) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC,
+                            am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                            AudioManager.FLAG_SHOW_UI);
+                    reply("Volume full பண்ணிட்டேன் Jack.");
+                } else if (has(t, "mute", "silent", "அமைதி", "ம்யூட்")) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, 0,
+                            AudioManager.FLAG_SHOW_UI);
+                    reply("Volume mute பண்ணிட்டேன் Jack.");
+                } else {
+                    int dir = has(t, "down", "குறை", "கம்மி")
+                            ? AudioManager.ADJUST_LOWER : AudioManager.ADJUST_RAISE;
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir,
+                            AudioManager.FLAG_SHOW_UI);
+                    reply(dir == AudioManager.ADJUST_RAISE
+                            ? "சத்தம் கூட்டிட்டேன் Jack."
+                            : "சத்தம் குறைச்சுட்டேன் Jack.");
+                }
+            }
+            return;
+        }
+        if (has(t, "time", "நேரம்", "மணி")) {
+            String time = new SimpleDateFormat("h:mm a", Locale.ENGLISH).format(new Date());
+            reply("இப்போ நேரம் " + time + " Jack.");
+            return;
+        }
+        if (has(t, "date", "today", "தேதி", "இன்னைக்கு")) {
+            String date = new SimpleDateFormat("d MMMM yyyy, EEEE", Locale.ENGLISH)
+                    .format(new Date());
+            reply("இன்னைக்கு " + date + " Jack.");
+            return;
+        }
+        if (has(t, "call", "phone pannu", "கால்", "போன் பண்ணு", "கூப்பிடு")) {
+            doCall(heardText, t);
+            return;
+        }
+        if (has(t, "quotation", "quote", "கொட்டேஷன்", "மொத்தம்")) {
+            List<Double> nums = numbersIn(t);
+            if (nums.size() >= 2) {
+                double area = nums.get(0);
+                double rate = nums.get(1);
+                double total = area * rate;
+                reply(String.format(Locale.US,
+                        "%.0f m², rate %.0f. மொத்தம் %.0f ரூபாய். "
+                                + "Advance பாதி %.0f, balance %.0f Jack.",
+                        area, rate, total, total / 2, total / 2));
+            } else {
+                reply("Quotation-க்கு m²-ம் rate-ம் சொல்லுங்க Jack. "
+                        + "உதாரணம்: quotation 100 rate 350.");
+            }
+            return;
+        }
+        if (has(t, "bag", "பை", "மெட்டீரியல்", "material", "m2", "m²")) {
+            List<Double> nums = numbersIn(t);
+            if (!nums.isEmpty()) {
+                double area = nums.get(0);
+                double kg = area * 5;
+                double bags = Math.ceil(kg / 25);
+                reply(String.format(Locale.US,
+                        "%.0f m²-க்கு %.0f kg வேணும். அது %.0f bag Jack. "
+                                + "Wastage-க்கு ஒரு bag extra வச்சுக்கோங்க.",
+                        area, kg, bags));
+            } else {
+                reply("எத்தனை m²-னு சொல்லுங்க Jack. உதாரணம்: 50 m2 bag evlo.");
+            }
+            return;
+        }
+        if (has(t, "வணக்கம்", "hello", "hi", "ஹாய்")) {
+            reply("வணக்கம் Jack, என்ன செய்யணும்?");
+            return;
+        }
+        reply("மன்னிச்சுக்கோங்க Jack, அது இன்னும் எனக்கு தெரியாது. "
+                + "YouTube open pannu, bag கணக்கு, call, time மாதிரி சொல்லி பாருங்க.");
+    }
+
+    private boolean isStopCommand(String t) {
+        String s = t.trim();
+        return s.equals("stop") || s.equals("நிறுத்து") || s.equals("போதும்")
+                || has(s, "stop pannu", "நிறுத்து", "பேசாத", "quiet", "silent aagu");
+    }
+
+    private void doSelfieCountdown() {
+        if (listener != null) listener.onReply("Selfie ready Jack...");
+        speak("சரி Jack, selfie ready. மூணு...");
+        speakQueued("ரெண்டு...");
+        speakQueued("ஒண்ணு...");
+        speakQueued("Smile Jack!");
+        main.postDelayed(() -> {
+            try {
+                Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                i.putExtra("android.intent.extras.CAMERA_FACING", 1);
+                i.putExtra("android.intent.extra.USE_FRONT_CAMERA", true);
+                i.putExtra("android.intent.extras.LENS_FACING_FRONT", 1);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                if (listener != null) {
+                    listener.onReply("Front camera திறந்துட்டேன் Jack, photo button தட்டுங்க.");
+                }
+            } catch (Exception e) {
+                reply("Camera திறக்க முடியல Jack.");
+            }
+        }, 3200);
+    }
+
+    private void doAlarm(String t) {
+        List<Double> nums = numbersIn(t);
+        int hour = nums.get(0).intValue();
+        int minute = nums.size() > 1 ? nums.get(1).intValue() : 0;
+        if (has(t, "pm", "மாலை", "இரவு", "night") && hour < 12) hour += 12;
+        if (hour > 23 || minute > 59) {
+            reply("Alarm நேரம் சரியா சொல்லுங்க Jack. உதாரணம்: alarm 7 mani.");
+            return;
+        }
+        try {
+            Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+            i.putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour);
+            i.putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute);
+            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "Milk Jarvis");
+            i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            reply(String.format(Locale.US, "Alarm %d:%02d வச்சுட்டேன் Jack.",
+                    hour, minute));
+        } catch (Exception e) {
+            reply("Alarm வைக்க முடியல Jack.");
+        }
+    }
+
+    private void openApp(String name, String pkg, String fallbackUrl) {
+        try {
+            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(launch);
+                reply(name + " திறந்துட்டேன் Jack.");
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        if (fallbackUrl != null) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                reply(name + " browser-ல திறந்துட்டேன் Jack.");
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        reply(name + " app இந்த phone-ல இல்ல Jack.");
+    }
+
+    private void setTorch(boolean on) {
+        try {
+            CameraManager cm = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+            if (cm == null || cm.getCameraIdList().length == 0) {
+                reply("Torch இல்ல Jack.");
+                return;
+            }
+            cm.setTorchMode(cm.getCameraIdList()[0], on);
+            torchOn = on;
+            reply(on ? "Torch ON Jack." : "Torch OFF Jack.");
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            reply("Torch மாத்த முடியல Jack.");
+        }
+    }
+
+    // ---------- Call by name ----------
+    public int contactCount() {
+        if (checkPerm(Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return -1;
+        }
+        return loadContacts().size();
+    }
+
+    private List<ContactMatch> loadContacts() {
+        List<ContactMatch> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Cursor cursor = null;
+        try {
+            cursor = ctx.getContentResolver().query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    null, null,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC");
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    String name = cursor.getString(0);
+                    String number = cursor.getString(1);
+                    if (name == null || number == null) continue;
+                    String key = normalize(name) + "|"
+                            + number.replaceAll("[^0-9]", "");
+                    if (seen.add(key)) out.add(new ContactMatch(name.trim(), number.trim()));
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return out;
+    }
+
+    private void doCall(String heardText, String lower) {
+        String digits = heardText.replaceAll("[^0-9+]", "");
+        if (digits.replace("+", "").length() >= 10) {
+            placeCall(digits, null);
+            return;
+        }
+        if (checkPerm(Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED) {
+            if (listener != null) listener.onNeedPermissions();
+            reply("Jack, contact பாக்க permission இல்ல. Permission button தட்டி "
+                    + "Contact Allow குடுங்க, அப்புறம் பேர் சொல்லி call பண்ணலாம்.");
+            return;
+        }
+        String query = extractCallName(lower);
+        if (query.length() < 2) {
+            reply("யாருக்கு call பண்ணணும் Jack? பேர் சொல்லுங்க. "
+                    + "உதாரணம்: Santhanam anna-ku call pannu.");
+            return;
+        }
+        List<ContactMatch> matches = findMatches(query);
+        if (matches.isEmpty()) {
+            List<ContactMatch> closest = closestNames(query, 3);
+            StringBuilder sb = new StringBuilder();
+            sb.append("Jack, '").append(query)
+                    .append("' அந்த பேர் contact-ல இல்ல.");
+            if (!closest.isEmpty()) {
+                sb.append(" இதுல யாராவதா: ");
+                for (int i = 0; i < closest.size(); i++) {
+                    if (i > 0) sb.append(", ");
+                    sb.append(closest.get(i).name);
+                }
+                sb.append("?");
+                pendingMatches = closest;
+            }
+            reply(sb.toString());
+            return;
+        }
+        ContactMatch top = matches.get(0);
+        // ambiguous: another different name with nearly same score
+        List<ContactMatch> distinct = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (ContactMatch m : matches) {
+            if (names.add(normalize(m.name))) distinct.add(m);
+            if (distinct.size() >= 3) break;
+        }
+        if (distinct.size() > 1 && distinct.get(1).score >= top.score - 8
+                && top.score < 100) {
+            pendingMatches = distinct;
+            StringBuilder sb = new StringBuilder("Jack, எந்த பேருக்கு call பண்ணணும்? ");
+            for (int i = 0; i < distinct.size(); i++) {
+                sb.append(i + 1).append(". ").append(distinct.get(i).name).append("  ");
+            }
+            sb.append("Number சொல்லுங்க, அல்லது பேர் சொல்லுங்க.");
+            reply(sb.toString());
+            return;
+        }
+        pendingMatches = null;
+        placeCall(top.number, top.name);
+    }
+
+    private boolean tryPendingSelection(String t) {
+        List<ContactMatch> options = pendingMatches;
+        if (options == null || options.isEmpty()) return false;
+        // number selection: 1 / 2 / 3, முதல் / ரெண்டாவது / மூணாவது
+        int idx = -1;
+        List<Double> nums = numbersIn(t);
+        if (!nums.isEmpty() && nums.get(0) >= 1 && nums.get(0) <= options.size()
+                && t.replaceAll("[0-9.\\s]", "").length() <= 4) {
+            idx = nums.get(0).intValue() - 1;
+        } else if (has(t, "முதல்", "first", "onnu", "ஒண்ணு")) {
+            idx = 0;
+        } else if (has(t, "ரெண்டாவது", "இரண்டாவது", "second", "rendu", "ரெண்டு")) {
+            idx = 1;
+        } else if (has(t, "மூணாவது", "மூன்றாவது", "third", "moonu", "மூணு")) {
+            idx = 2;
+        }
+        if (idx >= 0 && idx < options.size()) {
+            ContactMatch chosen = options.get(idx);
+            pendingMatches = null;
+            placeCall(chosen.number, chosen.name);
+            return true;
+        }
+        // name selection
+        for (ContactMatch m : options) {
+            if (scoreName(t, m.name) >= 70) {
+                pendingMatches = null;
+                placeCall(m.number, m.name);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void placeCall(String number, String name) {
+        try {
+            Intent call;
+            if (checkPerm(Manifest.permission.CALL_PHONE)
+                    == PackageManager.PERMISSION_GRANTED) {
+                call = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + number));
+            } else {
+                if (listener != null) listener.onNeedPermissions();
+                call = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number));
+            }
+            call.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(call);
+            reply(name != null
+                    ? name + "-க்கு call போடுறேன் Jack."
+                    : "Call போடுறேன் Jack.");
+        } catch (Exception e) {
+            reply("Call போட முடியல Jack.");
+        }
+    }
+
+    private String extractCallName(String lower) {
+        Set<String> stop = new HashSet<>();
+        Collections.addAll(stop, "call", "phone", "pannu", "pannunga", "please",
+                "ku", "kku", "sir", "jarvis", "milk",
+                "கால்", "போன்", "பண்ணு", "பண்ணுங்க", "கூப்பிடு", "க்கு", "கு",
+                "ஜார்விஸ்", "மில்க்", "சார்");
+        StringBuilder sb = new StringBuilder();
+        for (String token : lower.split("[\\s,.-]+")) {
+            String tok = token.trim();
+            if (tok.isEmpty() || stop.contains(tok)) continue;
+            // strip Tamil dative suffix stuck to name: சந்தானமுக்கு -> சந்தானம்
+            if (tok.endsWith("க்கு") && tok.length() > 4) {
+                tok = tok.substring(0, tok.length() - 3);
+            } else if (tok.endsWith("கு") && tok.length() > 4) {
+                tok = tok.substring(0, tok.length() - 2);
+            }
+            if (stop.contains(tok)) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(tok);
+        }
+        return sb.toString().trim();
+    }
+
+    private List<ContactMatch> findMatches(String query) {
+        List<ContactMatch> scored = new ArrayList<>();
+        for (ContactMatch c : loadContacts()) {
+            c.score = scoreName(query, c.name);
+            if (c.score >= 55) scored.add(c);
+        }
+        Collections.sort(scored, (a, b) -> b.score - a.score);
+        return scored;
+    }
+
+    private List<ContactMatch> closestNames(String query, int limit) {
+        List<ContactMatch> scored = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (ContactMatch c : loadContacts()) {
+            c.score = scoreName(query, c.name);
+            if (c.score >= 30 && names.add(normalize(c.name))) scored.add(c);
+        }
+        Collections.sort(scored, (a, b) -> b.score - a.score);
+        return scored.size() > limit ? scored.subList(0, limit) : scored;
+    }
+
+    private int scoreName(String query, String name) {
+        String q = normalize(query);
+        String n = normalize(name);
+        if (q.isEmpty() || n.isEmpty()) return 0;
+        if (q.equals(n)) return 100;
+        int best = 0;
+        if (n.startsWith(q)) best = Math.max(best, 92);
+        if (q.startsWith(n)) best = Math.max(best, 88);
+        if (n.contains(q)) best = Math.max(best, 84);
+        if (q.contains(n)) best = Math.max(best, 80);
+        // token match (query tokens vs name tokens)
+        String[] qTokens = transliterate(query.toLowerCase(Locale.ROOT))
+                .split("[^a-z0-9]+");
+        String[] nTokens = transliterate(name.toLowerCase(Locale.ROOT))
+                .split("[^a-z0-9]+");
+        for (String qt : qTokens) {
+            if (qt.length() < 2) continue;
+            for (String nt : nTokens) {
+                if (nt.length() < 2) continue;
+                if (qt.equals(nt)) best = Math.max(best, 90);
+                else if (nt.startsWith(qt) || qt.startsWith(nt)) {
+                    best = Math.max(best, 78);
+                } else if (nt.contains(qt) || qt.contains(nt)) {
+                    best = Math.max(best, 72);
+                }
+            }
+        }
+        // consonant skeleton (handles Tamil speech vs English contact names)
+        String qs = skeleton(query);
+        String ns = skeleton(name);
+        if (!qs.isEmpty() && !ns.isEmpty()) {
+            if (qs.equals(ns)) best = Math.max(best, 86);
+            else if (ns.startsWith(qs) || qs.startsWith(ns)) best = Math.max(best, 76);
+            else if (ns.contains(qs) || qs.contains(ns)) best = Math.max(best, 68);
+            // per-token skeleton
+            for (String qt : qTokens) {
+                String qts = skeleton(qt);
+                if (qts.length() < 2) continue;
+                for (String nt : nTokens) {
+                    String nts = skeleton(nt);
+                    if (qts.equals(nts)) best = Math.max(best, 84);
+                    else if (nts.startsWith(qts) || qts.startsWith(nts)) {
+                        best = Math.max(best, 70);
+                    }
+                }
+            }
+        }
+        // edit-distance similarity
+        double sim = similarity(q, n);
+        if (sim >= 0.85) best = Math.max(best, 82);
+        else if (sim >= 0.75) best = Math.max(best, 70);
+        else if (sim >= 0.65) best = Math.max(best, 58);
+        else if (sim >= 0.55) best = Math.max(best, 45);
+        else if (sim >= 0.45) best = Math.max(best, 35);
+        return best;
+    }
+
+    private double similarity(String a, String b) {
+        int max = Math.max(a.length(), b.length());
+        if (max == 0) return 1;
+        return 1.0 - (double) levenshtein(a, b) / max;
+    }
+
+    private int levenshtein(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1),
+                        prev[j - 1] + cost);
+            }
+            int[] tmp = prev; prev = cur; cur = tmp;
+        }
+        return prev[b.length()];
+    }
+
+    /** Normalize for matching: transliterate Tamil, lowercase, strip punctuation. */
+    static String normalize(String s) {
+        if (s == null) return "";
+        return transliterate(s.toLowerCase(Locale.ROOT))
+                .replaceAll("[^a-z0-9]", "");
+    }
+
+    static String skeleton(String s) {
+        String t = normalize(s);
+        t = t.replace("ph", "f").replace("th", "t").replace("dh", "d")
+                .replace("bh", "b").replace("gh", "g").replace("kh", "k")
+                .replace("zh", "l").replace("sh", "s").replace("ch", "s")
+                .replace("ng", "n").replace("ny", "n").replace("aa", "a")
+                .replace("ee", "i").replace("oo", "u");
+        t = t.replaceAll("[aeiou]", "");
+        t = t.replaceAll("(.)\\1+", "$1");
+        return t;
+    }
+
+    /** Basic Tamil -> Latin transliteration for name matching. */
+    static String transliterate(String s) {
+        if (s == null) return "";
+        Map<Character, String> vowels = new HashMap<>();
+        vowels.put('அ', "a"); vowels.put('ஆ', "aa"); vowels.put('இ', "i");
+        vowels.put('ஈ', "ee"); vowels.put('உ', "u"); vowels.put('ஊ', "oo");
+        vowels.put('எ', "e"); vowels.put('ஏ', "ae"); vowels.put('ஐ', "ai");
+        vowels.put('ஒ', "o"); vowels.put('ஓ', "oo"); vowels.put('ஔ', "au");
+        vowels.put('ஃ', "h");
+        Map<Character, String> consonants = new HashMap<>();
+        consonants.put('க', "k"); consonants.put('ங', "ng");
+        consonants.put('ச', "s"); consonants.put('ஞ', "ny");
+        consonants.put('ட', "t"); consonants.put('ண', "n");
+        consonants.put('த', "th"); consonants.put('ந', "n");
+        consonants.put('ப', "p"); consonants.put('ம', "m");
+        consonants.put('ய', "y"); consonants.put('ர', "r");
+        consonants.put('ல', "l"); consonants.put('வ', "v");
+        consonants.put('ழ', "zh"); consonants.put('ள', "l");
+        consonants.put('ற', "r"); consonants.put('ன', "n");
+        consonants.put('ஜ', "j"); consonants.put('ஷ', "sh");
+        consonants.put('ஸ', "s"); consonants.put('ஹ', "h");
+        Map<Character, String> signs = new HashMap<>();
+        signs.put('ா', "aa"); signs.put('ி', "i"); signs.put('ீ', "ee");
+        signs.put('ு', "u"); signs.put('ூ', "oo"); signs.put('ெ', "e");
+        signs.put('ே', "ae"); signs.put('ை', "ai"); signs.put('ொ', "o");
+        signs.put('ோ', "oo"); signs.put('ௌ', "au");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (consonants.containsKey(c)) {
+                // க்ஷ = ksh
+                if (c == 'க' && i + 2 < s.length()
+                        && s.charAt(i + 1) == '்' && s.charAt(i + 2) == 'ஷ') {
+                    out.append("ksh");
+                    i += 2;
+                    if (i + 1 < s.length() && signs.containsKey(s.charAt(i + 1))) {
+                        out.append(signs.get(s.charAt(++i)));
+                    } else if (i + 1 < s.length() && s.charAt(i + 1) == '்') {
+                        i++;
+                    } else {
+                        out.append('a');
+                    }
+                    continue;
+                }
+                out.append(consonants.get(c));
+                if (i + 1 < s.length() && signs.containsKey(s.charAt(i + 1))) {
+                    out.append(signs.get(s.charAt(++i)));
+                } else if (i + 1 < s.length() && s.charAt(i + 1) == '்') {
+                    i++; // pulli: no inherent vowel
+                } else {
+                    out.append('a');
+                }
+            } else if (vowels.containsKey(c)) {
+                out.append(vowels.get(c));
+            } else if (signs.containsKey(c)) {
+                out.append(signs.get(c));
+            } else if (c == '்') {
+                // stray pulli, skip
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+}
