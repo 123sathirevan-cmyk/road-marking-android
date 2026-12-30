@@ -112,7 +112,7 @@ public class BubbleService extends Service implements JarvisCore.Listener {
         if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     channelId, "Jarvis Bubble", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Milk Jarvis floating bubble");
+            channel.setDescription("Ultron floating bubble");
             nm.createNotificationChannel(channel);
         }
         Intent open = new Intent(this, MainActivity.class);
@@ -123,7 +123,7 @@ public class BubbleService extends Service implements JarvisCore.Listener {
                 ? new Notification.Builder(this, channelId)
                 : new Notification.Builder(this);
         Notification notification = builder
-                .setContentTitle("Milk Jarvis ready")
+                .setContentTitle("Ultron ready")
                 .setContentText("'Jarvis' / 'Milk' சொல்லுங்க, அல்லது bubble தட்டுங்க Jack")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentIntent(pending)

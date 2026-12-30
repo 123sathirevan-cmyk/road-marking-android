@@ -1,4 +1,4 @@
-# Milk Jarvis (personal assistant v2)
+# Ultron (personal assistant v4)
 
 Jack's standalone Android Jarvis: floating round bubble over other apps,
 tap to talk in Tamil/Tanglish, Tamil spoken replies.
@@ -25,3 +25,12 @@ background wake word in bubble service ("Jarvis" / "Milk" / ஜார்வி�
 -> "சொல்லுங்க Jack" -> command -> back to wake listening; battery note in app);
 robust call-by-name (fuzzy + Tamil transliteration matching, multiple-match
 choice, permission status line, contact test). Addresses Jack as "Jack".
+
+v4 (1.3): renamed to Ultron (wake word Ultron/அல்ட்ரான் primary; Milk/Jarvis/Friday
+still work). Advanced voice features: WhatsApp/SMS message to contact (prefilled,
+Jack taps send), reminder (alarm + note), note save/read, Google + YouTube/song
+search, battery %, brightness up/down (write-settings permission flow), WiFi/
+Bluetooth/data settings, arithmetic calculator, road-marking Instagram caption
+(copy + share), help list, on-screen feature chips grid. Animated flying-lines
+background: calm idle, green/cyan fast while listening, cyan/blue pulse while
+speaking; pauses when screen not visible.

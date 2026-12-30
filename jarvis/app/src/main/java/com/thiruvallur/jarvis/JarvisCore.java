@@ -1,7 +1,10 @@
 package com.thiruvallur.jarvis;
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -10,6 +13,7 @@ import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -53,7 +57,9 @@ public class JarvisCore {
         void onBubbleOffRequest();
     }
 
+    public static final String ASSISTANT_NAME = "Ultron";
     public static final String PREFS = "milk_jarvis";
+    public static final String KEY_NOTES = "notes";
     public static final String KEY_VOICE = "voice_name";
     public static final String KEY_CONTINUOUS = "continuous";
     public static final String KEY_WAKE = "wake_word";
@@ -90,6 +96,8 @@ public class JarvisCore {
     private boolean externalAppOpened = false;
 
     private List<ContactMatch> pendingMatches = null;
+    private String pendingKind = "call";
+    private String pendingMessage = "";
 
     private static class ContactMatch {
         final String name;
@@ -407,7 +415,7 @@ public class JarvisCore {
             externalAppOpened = false;
             if (wakeActive && !activityMode) {
                 mode = MODE_WAKE;
-                status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+                status("\uD83D\uDC42 Wake word கேக்குறேன்: Ultron சொல்லுங்க");
                 orb(OrbView.STATE_IDLE);
                 main.postDelayed(this::listen, 600);
             } else {
@@ -426,7 +434,7 @@ public class JarvisCore {
                 main.postDelayed(this::listen, 350);
             } else if (wakeActive) {
                 mode = MODE_WAKE;
-                status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+                status("\uD83D\uDC42 Wake word கேக்குறேன்: Ultron சொல்லுங்க");
                 orb(OrbView.STATE_IDLE);
                 main.postDelayed(this::listen, 400);
             } else {
@@ -457,9 +465,9 @@ public class JarvisCore {
         if (!greeted) {
             greeted = true;
             if (listener != null) {
-                listener.onReply("வணக்கம் Jack, என்ன செய்யணும்?");
+                listener.onReply("வணக்கம் Jack, நான் " + ASSISTANT_NAME + ", என்ன செய்யணும்?");
             }
-            speak("வணக்கம் Jack, நான் உங்க assistant, என்ன செய்யணும்?");
+            speak("வணக்கம் Jack, நான் " + ASSISTANT_NAME + ", என்ன செய்யணும்?");
         } else {
             listen();
         }
@@ -472,7 +480,7 @@ public class JarvisCore {
         wakeActive = true;
         mode = MODE_WAKE;
         consecutiveErrors = 0;
-        status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+        status("\uD83D\uDC42 Wake word கேக்குறேன்: Ultron சொல்லுங்க");
         listen();
     }
 
@@ -672,7 +680,7 @@ public class JarvisCore {
                 // no follow-up command heard -> back to wake listening
                 mode = MODE_WAKE;
                 followUpsLeft = 0;
-                status("\uD83D\uDC42 Wake word கேக்குறேன்: Jarvis / Milk சொல்லுங்க");
+                status("\uD83D\uDC42 Wake word கேக்குறேன்: Ultron சொல்லுங்க");
                 orb(OrbView.STATE_IDLE);
                 scheduleRestart(600);
             } else {
@@ -729,7 +737,7 @@ public class JarvisCore {
     /** Returns text after wake word, "" if only wake word, null if no wake word. */
     private String wakeRest(String text) {
         String lower = text.toLowerCase(Locale.ROOT).trim();
-        String[] wakes = {"jarvis", "milk", "ஜார்விஸ்", "மில்க்", "ஜார்விஸ", "மில்க"};
+        String[] wakes = {"ultron", "அல்ட்ரான்", "அல்ட்ரோன்", "jarvis", "milk", "friday", "ஜார்விஸ்", "மில்க்", "ஃப்ரைடே", "ஜார்விஸ", "மில்க"};
         for (String w : wakes) {
             int idx = lower.indexOf(w);
             if (idx >= 0 && idx <= 6) {
@@ -805,11 +813,18 @@ public class JarvisCore {
             {"அலாரம்", "alarm"}, {"ஓபன்", "open"}, {"திற", "open"},
             {"ஜார்விஸ்", "jarvis"}, {"ஜார்விஸ", "jarvis"},
             {"மில்க்", "milk"}, {"மில்க", "milk"},
+            {"அல்ட்ரான்", "ultron"}, {"அல்ட்ரோன்", "ultron"}, {"ஃப்ரைடே", "friday"},
+            {"whatsappல", "whatsapp la"}, {"வாட்ஸ்அப்ல", "whatsapp la"},
+            {"மெசேஜ்", "message"}, {"ரிமைண்டர்", "reminder"}, {"நோட்", "note"},
+            {"பேட்டரி", "battery"}, {"பிரைட்னஸ்", "brightness"},
+            {"வைஃபை", "wifi"}, {"வைபை", "wifi"}, {"புளூடூத்", "bluetooth"},
+            {"கூகுள்", "google"}, {"தேடு", "search"}, {"பாட்டு", "song"},
+            {"கேப்ஷன்", "caption"}, {"எஸ்எம்எஸ்", "sms"},
         };
         for (String[] pair : map) t = t.replace(pair[0], pair[1]);
         t = t.replaceAll("[.,!?;:]+", " ").replaceAll("\\s+", " ").trim();
         // strip wake words anywhere (never a contact/app)
-        t = t.replaceAll("(^|\\s)(hey\\s+)?(jarvis|milk)(?=$|\\s)", " ")
+        t = t.replaceAll("(^|\\s)(hey\\s+)?(ultron|jarvis|milk|friday)(?=$|\\s)", " ")
                 .replaceAll("\\s+", " ").trim();
         return t;
     }
@@ -887,6 +902,9 @@ public class JarvisCore {
         if (has(t, "bubble on", "பபுள் ஆன்")) {
             if (listener != null) listener.onBubbleOnRequest();
             reply("Bubble ON பண்றேன் Jack.");
+            return;
+        }
+        if (handleAdvanced(heardText, t)) {
             return;
         }
         if (has(t, "selfie", "photo edu", "போட்டோ எடு")) {
@@ -1093,7 +1111,7 @@ public class JarvisCore {
             Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
             i.putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour);
             i.putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute);
-            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "Milk Jarvis");
+            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, ASSISTANT_NAME);
             i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
@@ -1162,6 +1180,346 @@ public class JarvisCore {
         } catch (CameraAccessException | IllegalArgumentException e) {
             reply("Torch மாத்த முடியல Jack.");
         }
+    }
+
+
+    // ---------- v4 advanced features ----------
+    private void dispatchPending(ContactMatch chosen) {
+        if ("whatsapp".equals(pendingKind)) {
+            openWhatsAppMessage(chosen, pendingMessage);
+        } else if ("sms".equals(pendingKind)) {
+            openSmsMessage(chosen, pendingMessage);
+        } else {
+            placeCall(chosen.number, chosen.name);
+        }
+        pendingKind = "call";
+        pendingMessage = "";
+    }
+
+    /** Parse "whatsapp la <name> ku <msg> nu message pannu" -> [name, msg] or null. */
+    public static String[] parseMessageCommand(String t) {
+        String s = t.replace("whatsapp la", "whatsapp").replace("whatsapp-la", "whatsapp")
+                .replace("whatsappla", "whatsapp").trim();
+        s = s.replaceFirst("^(whatsapp|sms|message)\\s+", "");
+        s = s.replaceAll("\\s+(message|sms)\\s+(pannu|pannunga|anuppu|send).*$", "");
+        s = s.replaceAll("\\s+(pannu|pannunga|anuppu)$", "");
+        String[] parts = null;
+        String[] markers = {" ku ", " kku ", "-ku ", "க்கு ", "கு "};
+        for (String m : markers) {
+            int i = s.indexOf(m);
+            if (i > 0) { parts = new String[]{s.substring(0, i), s.substring(i + m.length())}; break; }
+        }
+        if (parts == null) {
+            // "<name> <msg> nu" fallback: first two tokens name
+            String[] toks = s.split("\\s+");
+            if (toks.length >= 3) {
+                parts = new String[]{toks[0] + " " + toks[1],
+                        s.substring(toks[0].length() + toks[1].length() + 2)};
+            } else return null;
+        }
+        String name = parts[0].replaceAll("^(whatsapp|sms)\\s+", "").trim();
+        String msg = parts[1].replaceAll("\\s+(nu|னு|என்று|message|sms).*$", "").trim();
+        msg = msg.replaceAll("(-nu|\\s+nu|னு|என்று)$", "").trim();
+        if (name.length() < 2 || msg.isEmpty()) return null;
+        return new String[]{name, msg};
+    }
+
+    /** Arithmetic: returns result or NaN. Handles plus/minus/perukku/vagu + Tamil words. */
+    public static double parseArithmetic(String t) {
+        List<Double> nums = new ArrayList<>();
+        Matcher m = Pattern.compile("\\d+(?:\\.\\d+)?").matcher(t);
+        while (m.find()) nums.add(Double.parseDouble(m.group()));
+        if (nums.size() < 2) return Double.NaN;
+        double a = nums.get(0), b = nums.get(1);
+        if (t.contains("plus") || t.contains("koottu") || t.contains("கூட்டு") || t.contains("+")) return a + b;
+        if (t.contains("minus") || t.contains("kazhi") || t.contains("கழி") || t.contains("-")) return a - b;
+        if (t.contains("perukku") || t.contains("multiply") || t.contains("பெருக்கு") || t.contains("x") || t.contains("*")) return a * b;
+        if (t.contains("vagu") || t.contains("divide") || t.contains("வகு") || t.contains("/")) return b == 0 ? Double.NaN : a / b;
+        return Double.NaN;
+    }
+
+    public static String extractSearchQuery(String t) {
+        String s = t.replaceAll("^(google|youtube|song)\\s+", "")
+                .replaceAll("\\s+(search|thedu|podu|play|pannu)$", "")
+                .replaceAll("^(search|thedu)\\s+", "")
+                .replaceAll("\\s+(search|thedu)(\\s+(pannu|podu))?$", "").trim();
+        return s;
+    }
+
+    private boolean handleAdvanced(String heardText, String t) {
+        // Help
+        if (has(t, "enna panna mudiyum", "என்ன பண்ண முடியும்", "help", "features", "என்ன செய்வ")) {
+            reply("Jack, நான் " + ASSISTANT_NAME + ". App open, call, WhatsApp message, "
+                    + "SMS, reminder, note, Google/YouTube search, song, battery, brightness, "
+                    + "torch, volume, selfie, alarm, bag கணக்கு, quotation, caption, கணக்கு "
+                    + "எல்லாம் பண்ணுவேன். கீழ இருக்குற button தட்டியும் பாக்கலாம்.");
+            return true;
+        }
+        // WhatsApp / SMS message to contact
+        boolean waMsg = t.contains("whatsapp") && has(t, "message", "msg", "anuppu", "sollu", "சொல்லு");
+        boolean smsMsg = has(t, "sms") && has(t, "message", "anuppu", "pannu");
+        if (waMsg || smsMsg) {
+            String[] parsed = parseMessageCommand(t);
+            if (parsed == null) {
+                reply("யாருக்கு என்ன message Jack? உதாரணம்: WhatsApp-la Santhanam anna-ku "
+                        + "naalaikku varen-nu message pannu.");
+                return true;
+            }
+            resolveContact(parsed[0], waMsg ? "whatsapp" : "sms", parsed[1]);
+            return true;
+        }
+        // Reminder
+        if (has(t, "reminder", "ஞாபகம்", "nyabagam")) {
+            doReminder(t);
+            return true;
+        }
+        // Notes
+        if (has(t, "note sollu", "note read", "note kaattu", "குறிப்பு சொல்லு")
+                || (t.contains("note") && has(t, "sollu", "read", "kaattu"))) {
+            String notes = prefs().getString(KEY_NOTES, "");
+            reply(notes == null || notes.trim().isEmpty()
+                    ? "Note எதுவும் இல்ல Jack. 'note save pannu'னு சொல்லி save பண்ணுங்க."
+                    : "உங்க note Jack: " + notes.replace("\n", ". "));
+            return true;
+        }
+        if (t.contains("note")) {
+            String note = t.replaceAll(".*note\\s+(save\\s+)?(pannu\\s+)?", "")
+                    .replaceAll("^note\\s+", "").trim();
+            if (note.length() < 2) {
+                reply("என்ன note save பண்ணணும் Jack?");
+                return true;
+            }
+            String old = prefs().getString(KEY_NOTES, "");
+            prefs().edit().putString(KEY_NOTES,
+                    (old == null || old.isEmpty() ? "" : old + "\n") + note).apply();
+            reply("Note save பண்ணிட்டேன் Jack: " + note);
+            return true;
+        }
+        // Battery
+        if (has(t, "battery", "charge evlo", "சார்ஜ்")) {
+            BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+            int level = bm == null ? -1
+                    : bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            Intent batt = ctx.registerReceiver(null,
+                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            boolean charging = batt != null && batt.getIntExtra(
+                    BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            reply(level >= 0
+                    ? "Battery " + level + " percent Jack" + (charging ? ", charge ஆகிட்டு இருக்கு." : ".")
+                    : "Battery தெரியல Jack.");
+            return true;
+        }
+        // Brightness
+        if (has(t, "brightness")) {
+            doBrightness(has(t, "down", "குறை", "kammi") ? -51 : 51);
+            return true;
+        }
+        // Connectivity settings
+        if (has(t, "wifi")) {
+            launchExternal(new Intent(Settings.ACTION_WIFI_SETTINGS), "WiFi settings");
+            return true;
+        }
+        if (has(t, "bluetooth")) {
+            launchExternal(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Bluetooth settings");
+            return true;
+        }
+        if (has(t, "data settings", "mobile data", "network settings")) {
+            launchExternal(new Intent(Settings.ACTION_DATA_ROAMING_SETTINGS), "Data settings");
+            return true;
+        }
+        // Caption
+        if (has(t, "caption")) {
+            doCaption(t);
+            return true;
+        }
+        // Song / YouTube search (before plain YouTube open)
+        if (has(t, "song", "paattu", "பாடல்") || (t.contains("youtube") && has(t, "search", "podu", "play"))) {
+            String q = extractSearchQuery(t.replace("youtube", "").trim());
+            if (q.isEmpty()) q = "tamil songs";
+            if (!q.toLowerCase(Locale.ROOT).contains("song")) q = q + " song";
+            launchExternal(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://www.youtube.com/results?search_query=" + Uri.encode(q))), "YouTube");
+            return true;
+        }
+        // Google search
+        if (has(t, "google") || (has(t, "search") && !t.contains("youtube"))) {
+            String q = extractSearchQuery(t);
+            if (q.isEmpty()) {
+                reply("என்ன search பண்ணணும் Jack?");
+                return true;
+            }
+            launchExternal(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://www.google.com/search?q=" + Uri.encode(q))), "Google search");
+            return true;
+        }
+        // Arithmetic calculator
+        if (has(t, "plus", "minus", "perukku", "multiply", "vagu", "divide",
+                "koottu", "kazhi", "கூட்டு", "கழி", "பெருக்கு", "வகு")) {
+            double result = parseArithmetic(t);
+            if (!Double.isNaN(result)) {
+                String out = result == Math.floor(result)
+                        ? String.valueOf((long) result)
+                        : String.format(Locale.US, "%.2f", result);
+                reply("பதில் " + out + " Jack.");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void resolveContact(String query, String kind, String message) {
+        if (checkPerm(Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED) {
+            if (listener != null) listener.onNeedPermissions();
+            reply("Jack, contact permission இல்ல. Permission Allow குடுத்துட்டு மறுபடி சொல்லுங்க.");
+            return;
+        }
+        List<ContactMatch> matches = findMatches(query);
+        if (matches.isEmpty()) {
+            List<ContactMatch> closest = closestNames(query, 3);
+            if (closest.isEmpty()) {
+                reply("Jack, '" + query + "' அந்த பேர் contact-ல இல்ல.");
+            } else {
+                pendingMatches = closest;
+                pendingKind = kind;
+                pendingMessage = message;
+                StringBuilder sb = new StringBuilder("Jack, அந்த பேர் இல்ல. இதுல யாரு? ");
+                for (int i = 0; i < closest.size(); i++) {
+                    sb.append(i + 1).append(". ").append(closest.get(i).name).append("  ");
+                }
+                reply(sb.toString());
+            }
+            return;
+        }
+        ContactMatch top = matches.get(0);
+        List<ContactMatch> distinct = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (ContactMatch m : matches) {
+            if (names.add(normalize(m.name))) distinct.add(m);
+            if (distinct.size() >= 3) break;
+        }
+        if (distinct.size() > 1 && distinct.get(1).score >= top.score - 8 && top.score < 100) {
+            pendingMatches = distinct;
+            pendingKind = kind;
+            pendingMessage = message;
+            StringBuilder sb = new StringBuilder("Jack, எந்த பேருக்கு அனுப்பணும்? ");
+            for (int i = 0; i < distinct.size(); i++) {
+                sb.append(i + 1).append(". ").append(distinct.get(i).name).append("  ");
+            }
+            sb.append("Number சொல்லுங்க.");
+            reply(sb.toString());
+            return;
+        }
+        pendingKind = kind;
+        pendingMessage = message;
+        dispatchPending(top);
+    }
+
+    private String intlNumber(String number) {
+        String d = number.replaceAll("[^0-9]", "");
+        if (d.length() == 10) d = "91" + d;
+        if (d.startsWith("0") && d.length() == 11) d = "91" + d.substring(1);
+        return d;
+    }
+
+    private void openWhatsAppMessage(ContactMatch c, String message) {
+        String url = "https://wa.me/" + intlNumber(c.number)
+                + "?text=" + Uri.encode(message);
+        if (listener != null) listener.onReply("செய்தது: WhatsApp-ல " + c.name
+                + "-க்கு message ready Jack. Send button தட்டுங்க.");
+        launchExternal(new Intent(Intent.ACTION_VIEW, Uri.parse(url)), "WhatsApp");
+    }
+
+    private void openSmsMessage(ContactMatch c, String message) {
+        Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + c.number));
+        i.putExtra("sms_body", message);
+        if (listener != null) listener.onReply("செய்தது: SMS ready Jack, Send தட்டுங்க.");
+        launchExternal(i, "SMS");
+    }
+
+    private void doReminder(String t) {
+        List<Double> nums = numbersIn(t);
+        String text = t.replaceAll(".*reminder\\s+", "")
+                .replaceAll("\\b\\d+(?::\\d+)?\\s*(mani|மணி)?\\b", "")
+                .replaceAll("\\s+", " ").trim();
+        if (text.length() < 2) text = "Reminder Jack";
+        String old = prefs().getString(KEY_NOTES, "");
+        prefs().edit().putString(KEY_NOTES,
+                (old == null || old.isEmpty() ? "" : old + "\n") + "Reminder: " + text).apply();
+        if (nums.isEmpty()) {
+            reply("Reminder note save பண்ணிட்டேன் Jack: " + text
+                    + ". நேரம் சொன்னா alarm-ம் வைப்பேன்.");
+            return;
+        }
+        int hour = nums.get(0).intValue();
+        int minute = nums.size() > 1 ? nums.get(1).intValue() : 0;
+        if (has(t, "pm", "மாலை", "இரவு", "night") && hour < 12) hour += 12;
+        try {
+            Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+            i.putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour);
+            i.putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute);
+            i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, text);
+            i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false);
+            launchExternal(i, "Reminder");
+        } catch (Exception e) {
+            reply("Reminder save பண்ணிட்டேன் Jack, alarm வைக்க முடியல.");
+        }
+    }
+
+    private void doBrightness(int delta) {
+        if (!Settings.System.canWrite(ctx)) {
+            reply("Jack, brightness மாத்த permission வேணும். Settings திறக்கும், "
+                    + ASSISTANT_NAME + "-க்கு Allow குடுத்துட்டு மறுபடி சொல்லுங்க.");
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                        Uri.parse("package:" + ctx.getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } catch (Exception ignored) { }
+            return;
+        }
+        try {
+            int cur = Settings.System.getInt(ctx.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS, 128);
+            int next = Math.max(10, Math.min(255, cur + delta));
+            Settings.System.putInt(ctx.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+            Settings.System.putInt(ctx.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS, next);
+            reply(delta > 0 ? "Brightness கூட்டிட்டேன் Jack." : "Brightness குறைச்சுட்டேன் Jack.");
+        } catch (Exception e) {
+            reply("Brightness மாத்த முடியல Jack.");
+        }
+    }
+
+    private void doCaption(String t) {
+        String topic = t.replaceAll(".*caption\\s*", "")
+                .replaceAll("(ready|pannu|kudu|குடு)\\s*$", "").trim();
+        if (topic.length() < 3) topic = "thermoplastic road marking work";
+        String caption = "🚧 " + topic + " 🚧\n"
+                + "Thiruvallur Road Marking Works\n"
+                + "சாலை பாதுகாப்புக்கு தரமான thermoplastic marking!\n"
+                + "📞 Call / WhatsApp: 76398 77589\n"
+                + "#RoadMarking #ThermoplasticMarking #Thiruvallur #TamilNadu "
+                + "#RoadSafety #LaneMarking #ZebraCrossing";
+        try {
+            ClipboardManager cm = (ClipboardManager)
+                    ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("caption", caption));
+        } catch (Exception ignored) { }
+        if (listener != null) listener.onReply("Caption ready Jack (copy ஆயிடுச்சு):\n" + caption);
+        speak("Caption ready Jack, copy பண்ணிட்டேன். Share பண்ணலாமா?");
+        try {
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_TEXT, caption);
+            Intent chooser = Intent.createChooser(share, "Caption share");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            main.postDelayed(() -> {
+                try { ctx.startActivity(chooser); } catch (Exception ignored) { }
+            }, 1200);
+        } catch (Exception ignored) { }
     }
 
     // ---------- Call by name ----------
@@ -1281,14 +1639,14 @@ public class JarvisCore {
         if (idx >= 0 && idx < options.size()) {
             ContactMatch chosen = options.get(idx);
             pendingMatches = null;
-            placeCall(chosen.number, chosen.name);
+            dispatchPending(chosen);
             return true;
         }
         // name selection
         for (ContactMatch m : options) {
             if (scoreName(t, m.name) >= 70) {
                 pendingMatches = null;
-                placeCall(m.number, m.name);
+                dispatchPending(m);
                 return true;
             }
         }
@@ -1318,7 +1676,7 @@ public class JarvisCore {
     private String extractCallName(String lower) {
         Set<String> stop = new HashSet<>();
         Collections.addAll(stop, "call", "phone", "pannu", "pannunga", "please",
-                "ku", "kku", "sir", "jarvis", "milk",
+                "ku", "kku", "sir", "jarvis", "milk", "ultron", "friday",
                 "கால்", "போன்", "பண்ணு", "பண்ணுங்க", "கூப்பிடு", "க்கு", "கு",
                 "ஜார்விஸ்", "மில்க்", "ஜார்விஸ", "மில்க", "சார்", "jack", "ஜாக்");
         StringBuilder sb = new StringBuilder();

@@ -8,7 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 
-/** Glowing Jarvis orb logo: concentric cyan rings + center dot. No mic glyph. */
+/** Glowing Ultron orb logo: concentric cyan rings + center dot. No mic glyph. */
 public class OrbView extends View {
     public static final int STATE_IDLE = 0;
     public static final int STATE_LISTENING = 1;
@@ -31,7 +31,7 @@ public class OrbView extends View {
 
     public OrbView(Context context) {
         super(context);
-        setContentDescription("Milk Jarvis orb");
+        setContentDescription("Ultron orb");
     }
 
     public void setOrbState(int newState) {
