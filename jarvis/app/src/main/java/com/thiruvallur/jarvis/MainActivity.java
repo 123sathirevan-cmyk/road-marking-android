@@ -218,67 +218,6 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         mic.setOnClickListener(v -> core.toggleCommandMode());
         root.addView(mic);
 
-        LinearLayout testRow = new LinearLayout(this);
-        testRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] tests = {{"📷 Instagram", "instagram"}, {"▶ YouTube", "youtube"}, {"🔦 Torch", "torch"}};
-        for (String[] test : tests) {
-            Button tb = makeButton(test[0]);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                    0, dp(56), 1f);
-            tlp.setMargins(dp(3), dp(6), dp(3), dp(6));
-            tb.setLayoutParams(tlp);
-            tb.setTextSize(14);
-            final String key = test[1];
-            tb.setOnClickListener(v -> core.testAction(key));
-            testRow.addView(tb);
-        }
-        root.addView(testRow);
-
-        root.addView(makeLabel("✨ Features — தட்டி பாருங்க, அல்லது பேசி சொல்லுங்க", 15, "#7DF9FF"));
-        String[][][] chipRows = {
-            {{"💬 WhatsApp msg", "whatsapp message"}, {"✉ SMS", "sms message"}, {"⏰ Reminder", "reminder"}},
-            {{"📝 Note", "note save"}, {"🔍 Google search", "google search"}, {"🎵 Song", "song"}},
-            {{"🔋 Battery", "battery evlo"}, {"☀ Brightness", "brightness up"}, {"📶 WiFi", "wifi"}},
-            {{"🧮 கணக்கு", "calc"}, {"✍ Caption ready", "caption ready"}, {"❓ Enna panna mudiyum", "enna panna mudiyum"}},
-        };
-        for (String[][] row : chipRows) {
-            LinearLayout chipRow = new LinearLayout(this);
-            chipRow.setOrientation(LinearLayout.HORIZONTAL);
-            for (String[] chip : row) {
-                Button cb = makeButton(chip[0]);
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp(52), 1f);
-                clp.setMargins(dp(3), dp(4), dp(3), dp(4));
-                cb.setLayoutParams(clp);
-                cb.setTextSize(13);
-                final String cmd = chip[1];
-                cb.setOnClickListener(v -> {
-                    if ("whatsapp message".equals(cmd)) {
-                        // Direct test: tap must land in WhatsApp.
-                        core.testAction("whatsapp");
-                    } else if ("sms message".equals(cmd)) {
-                        replyView.setText("பேசி சொல்லுங்க Jack: SMS-la Santhanam anna-ku naalaikku varen-nu message pannu");
-                        core.toggleCommandMode();
-                    } else if ("reminder".equals(cmd)) {
-                        replyView.setText("பேசி சொல்லுங்க Jack: reminder 7 mani site poganum");
-                        core.toggleCommandMode();
-                    } else if ("note save".equals(cmd)) {
-                        replyView.setText("பேசி சொல்லுங்க Jack: note save pannu naalaikku material order");
-                        core.toggleCommandMode();
-                    } else if ("google search".equals(cmd)) {
-                        replyView.setText("பேசி சொல்லுங்க Jack: google road marking rate search pannu");
-                        core.toggleCommandMode();
-                    } else if ("calc".equals(cmd)) {
-                        replyView.setText("பேசி சொல்லுங்க Jack: 250 plus 350 evlo");
-                        core.toggleCommandMode();
-                    } else {
-                        core.handleTyped(cmd);
-                    }
-                });
-                chipRow.addView(cb);
-            }
-            root.addView(chipRow);
-        }
-
         continuousBtn = makeButton("");
         continuousBtn.setOnClickListener(v -> {
             boolean now = !core.continuousEnabled();
@@ -326,44 +265,6 @@ public class MainActivity extends Activity implements JarvisCore.Listener {
         ttsSettingsBtn.setVisibility(core.hasTamilVoice() ? View.GONE : View.VISIBLE);
         ttsSettingsBtn.setOnClickListener(v -> core.openTtsSettings());
         root.addView(ttsSettingsBtn);
-
-        Button perms = makeButton("Permission குடுங்க (Mic / Call / Contact)");
-        perms.setOnClickListener(v -> requestNeededPermissions());
-        root.addView(perms);
-
-        Button contactTest = makeButton("📇 Contact test");
-        contactTest.setOnClickListener(v -> {
-            int count = core.contactCount();
-            if (count < 0) {
-                replyView.setText("Jack, Contact permission இல்ல. மேல permission line தட்டி Allow குடுங்க.");
-                requestNeededPermissions();
-            } else {
-                replyView.setText("Contact-ல " + count + " number இருக்கு Jack. "
-                        + "இப்போ 'பேர் சொல்லி call pannu'னு பேசி பாருங்க.");
-            }
-            updatePermLine();
-        });
-        root.addView(contactTest);
-
-        typedView = new EditText(this);
-        typedView.setHint("அல்லது இங்க type பண்ணுங்க: santhanam anna call pannu");
-        typedView.setTextColor(Color.WHITE);
-        typedView.setHintTextColor(Color.parseColor("#8FB8C9"));
-        typedView.setTextSize(16);
-        LinearLayout.LayoutParams typeLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(58));
-        typeLp.setMargins(0, dp(14), 0, dp(4));
-        typedView.setLayoutParams(typeLp);
-        root.addView(typedView);
-
-        Button doIt = makeButton("செய்");
-        doIt.setOnClickListener(v -> {
-            String text = typedView.getText() == null ? "" : typedView.getText().toString();
-            if (!text.trim().isEmpty()) {
-                core.handleTyped(text.trim());
-            }
-        });
-        root.addView(doIt);
 
         frame.addView(scroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,

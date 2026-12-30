@@ -97,6 +97,9 @@ public class JarvisCore {
     private long externalLaunchAtMs = 0;
     private String lastLaunchError = "";
 
+    private String pendingPrompt = null; // chip prompt awaiting spoken parameter
+    private String lastPartialText = "";
+    private int partialSeq = 0;
     private List<ContactMatch> pendingMatches = null;
     private String pendingKind = "call";
     private String pendingMessage = "";
@@ -443,6 +446,8 @@ public class JarvisCore {
         if (mode == MODE_COMMAND) {
             if (activityMode && commandLoopActive && continuousEnabled()) {
                 main.postDelayed(this::listen, 350);
+            } else if (pendingPrompt != null) {
+                main.postDelayed(this::listen, 350);
             } else if (!activityMode && followUpsLeft > 0) {
                 followUpsLeft--;
                 main.postDelayed(this::listen, 350);
@@ -612,7 +617,7 @@ public class JarvisCore {
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ta-IN");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ta-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600);
@@ -699,14 +704,19 @@ public class JarvisCore {
         }
         @Override public void onResults(Bundle results) {
             listenSeq++;
+            partialSeq++; // cancel partial-silence execution, final wins
             isListening = false;
             ArrayList<String> matches = results.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
-            String text = (matches != null && !matches.isEmpty()) ? matches.get(0) : "";
-            if (text == null) text = "";
-            text = text.trim();
             if (mode == MODE_WAKE) {
-                String rest = wakeRest(text);
+                String rest = null;
+                if (matches != null) {
+                    for (String m : matches) {
+                        if (m == null) continue;
+                        rest = wakeRest(m.trim());
+                        if (rest != null) break;
+                    }
+                }
                 if (rest != null) {
                     onWakeDetected(rest);
                 } else {
@@ -715,12 +725,18 @@ public class JarvisCore {
                 }
                 return;
             }
+            String text = pickBestAlternative(matches);
             if (text.isEmpty()) {
                 onError(SpeechRecognizer.ERROR_NO_MATCH);
                 return;
             }
             consecutiveErrors = 0;
-            handleCommand(text);
+            // Execute immediately: recognizer/TTS state must not block command.
+            cancelListening();
+            if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            isSpeaking = false;
+            heard("கேட்டது: " + text + alternativesSuffix(matches, text));
+            executeCommand(text, true);
         }
         @Override public void onPartialResults(Bundle partialResults) {
             ArrayList<String> matches = partialResults.getStringArrayList(
@@ -736,7 +752,28 @@ public class JarvisCore {
                     onWakeDetected(rest);
                 }
             } else if (mode == MODE_COMMAND) {
-                heard("கேக்குறேன்: " + text.trim());
+                String best = pickBestAlternative(matches);
+                if (best.isEmpty()) best = text.trim();
+                heard("கேக்குறேன்: " + best);
+                lastPartialText = best;
+                final int pseq = ++partialSeq;
+                final String partialText = best;
+                // If final result never comes (stuck recognizer), execute a
+                // clear app/message partial after short silence.
+                main.postDelayed(() -> {
+                    if (pseq != partialSeq || shutdown || suspended) return;
+                    if (mode != MODE_COMMAND || !partialText.equals(lastPartialText)) return;
+                    String n = normalizeCommand(partialText);
+                    if (isWhatsAppCommand(n) || isSmsCommand(n)
+                            || matchAppKey(n) != null) {
+                        partialSeq++;
+                        cancelListening();
+                        if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+                        isSpeaking = false;
+                        heard("கேட்டது: " + partialText + " (partial)");
+                        executeCommand(partialText, true);
+                    }
+                }, 2200);
             }
         }
         @Override public void onEvent(int eventType, Bundle params) { }
@@ -791,13 +828,108 @@ public class JarvisCore {
         return false;
     }
 
+
+    /** Score recognizer alternatives; keyword-bearing alternative wins over
+     *  a garbled first result (root cause: only matches.get(0) was used). */
+    public static String pickBestAlternative(List<String> matches) {
+        if (matches == null) return "";
+        String best = "";
+        int bestScore = -1;
+        for (String m : matches) {
+            if (m == null || m.trim().isEmpty()) continue;
+            String n = normalizeCommand(m);
+            int score = Math.min(n.length(), 40) / 10;
+            if (isWhatsAppCommand(n) || isSmsCommand(n)) score += 50;
+            if (matchAppKey(n) != null) score += 40;
+            if (n.contains("open") || n.contains("message") || n.contains("call")
+                    || n.contains("torch") || n.contains("battery")
+                    || n.contains("reminder") || n.contains("caption")) score += 10;
+            if (score > bestScore) { bestScore = score; best = m.trim(); }
+        }
+        return best;
+    }
+
+    private static String alternativesSuffix(List<String> matches, String chosen) {
+        if (matches == null || matches.size() <= 1) return "";
+        StringBuilder sb = new StringBuilder("  [மாற்று: ");
+        int shown = 0;
+        for (String m : matches) {
+            if (m == null || m.trim().equals(chosen) || shown >= 2) continue;
+            if (shown > 0) sb.append(" | ");
+            sb.append(m.trim());
+            shown++;
+        }
+        return shown == 0 ? "" : sb.append("]").toString();
+    }
+
+    /** Squashed text for keyword matching: spaces/punctuation removed. */
+    public static String squash(String t) {
+        return t == null ? "" : t.toLowerCase(Locale.ROOT)
+                .replaceAll("[\\s\\p{Punct}]+", "");
+    }
+
+    /** THE one execution path: voice, typed and chips all come here. */
+    public void executeCommand(String raw) { executeCommand(raw, false); }
+
+    public void executeCommand(String raw, boolean heardAlreadyShown) {
+        String text = raw == null ? "" : raw.trim();
+        if (pendingPrompt != null && !text.isEmpty()) {
+            String prefix = pendingPrompt;
+            pendingPrompt = null;
+            text = prefix + " " + text;
+        }
+        handleCommandInternal(text, heardAlreadyShown);
+    }
+
+    /** Feature chips EXECUTE directly; never toggle listening. Chips that
+     *  need a parameter ask for it and take the next utterance as the
+     *  parameter (pendingPrompt), instead of start/stop speaking. */
+    public void executeChip(String cmd) {
+        heard("கேட்டது: (button) " + cmd);
+        switch (cmd) {
+            case "whatsapp message": executeCommand("whatsapp open message pannu", true); return;
+            case "sms message": executeCommand("sms message pannu", true); return;
+            case "torch": setTorch(!torchOn); return;
+            case "reminder":
+                pendingPrompt = "reminder";
+                reply("எத்தனை மணிக்கு, என்ன reminder Jack? பேசுங்க.");
+                ensureListeningForPrompt();
+                return;
+            case "note save":
+                pendingPrompt = "note save pannu";
+                reply("என்ன note save பண்ணணும் Jack? பேசுங்க.");
+                ensureListeningForPrompt();
+                return;
+            case "google search":
+                pendingPrompt = "google search";
+                reply("என்ன search பண்ணணும் Jack? பேசுங்க.");
+                ensureListeningForPrompt();
+                return;
+            case "calc":
+                pendingPrompt = "";
+                reply("கணக்கு சொல்லுங்க Jack. உதாரணம்: 250 plus 350 evlo.");
+                ensureListeningForPrompt();
+                return;
+            default: executeCommand(cmd, true);
+        }
+    }
+
+    private void ensureListeningForPrompt() {
+        activityMode = true;
+        commandLoopActive = true;
+        mode = MODE_COMMAND;
+        // reply() speaks; afterSpeaking restarts listening in continuous
+        // mode. If continuous is OFF, start listening after the prompt.
+        // afterSpeaking() restarts listening while pendingPrompt is set.
+    }
+
     public void handleTyped(String text) {
         activityMode = true;
         if (continuousEnabled()) {
             commandLoopActive = true;
             mode = MODE_COMMAND;
         }
-        handleCommand(text);
+        executeCommand(text);
     }
 
 
@@ -817,7 +949,7 @@ public class JarvisCore {
             {"whats app", "whatsapp"}, {"வாட்ஸ் அப் பண்ணி", "whatsapp open"},
             {"வாட்ஸ் அப", "whatsapp"}, {"வாட்ச் அப்", "whatsapp"},
             {"வாட்ஸ்அப்", "whatsapp"}, {"வாட்சப்", "whatsapp"}, {"வாட்ஸாப்", "whatsapp"},
-            {"வாட்ஸப்", "whatsapp"}, {"வாட்ஸ்", "whatsapp"},
+            {"வாட்ஸப்", "whatsapp"}, {"வாட்ஸ் ஆப் பண்ணி", "whatsapp open"}, {"வாட்ஸாப்பு", "whatsapp"}, {"வாட்ஸ்", "whatsapp"},
             {"குரோம்", "chrome"}, {"கேமரா", "camera"},
             {"செட்டிங்ஸ்", "settings"}, {"செட்டிங்", "settings"},
             {"மேப்ஸ்", "maps"}, {"மேப்", "maps"},
@@ -841,6 +973,10 @@ public class JarvisCore {
             {"கூகுள்", "google"}, {"தேடு", "search"}, {"பாட்டு", "song"},
             {"கேப்ஷன்", "caption"}, {"எஸ்எம்எஸ்", "sms"},
         };
+        t = t.replace("'", "");
+        t = t.replaceAll("\\bwhats\\s*(app|up)\\b", "whatsapp")
+             .replaceAll("\\bwatsapp\\b", "whatsapp")
+             .replaceAll("\\bwhatsap\\b", "whatsapp");
         for (String[] pair : map) t = t.replace(pair[0], pair[1]);
         t = t.replaceAll("\\bwhatsap\\b", "whatsapp").replace("whatsappp", "whatsapp");
         t = t.replaceAll("[.,!?;:]+", " ").replaceAll("\\s+", " ").trim();
@@ -866,9 +1002,12 @@ public class JarvisCore {
             {"settings", "settings"},
             {"camera", "camera"},
         };
+        String sq = squash(normalized);
         for (String[] app : apps) {
             for (int i = 1; i < app.length; i++) {
-                if (normalized.contains(app[i])) return app[0];
+                if (normalized.contains(app[i]) || sq.contains(squash(app[i]))) {
+                    return app[0];
+                }
             }
         }
         return null;
@@ -893,20 +1032,20 @@ public class JarvisCore {
 
     /** Tappable test buttons in MainActivity. */
     public void testAction(String key) {
+        // Same execution path as voice commands.
+        if ("torch".equals(key)) { executeChip("torch"); return; }
         heard("கேட்டது: (button) " + key);
-        if ("torch".equals(key)) {
-            setTorch(!torchOn);
-        } else if ("whatsapp".equals(key)) {
-            openWhatsAppFallback("");
-        } else {
-            openAppByKey(key);
-        }
+        executeCommand(key + " open", true);
     }
 
     /** v6 routing: WhatsApp/SMS FIRST. Any whatsapp keyword executes WhatsApp
      *  flow (never example text), even if name/message parse fails. */
     public static boolean isWhatsAppCommand(String t) {
-        return t != null && t.contains("whatsapp");
+        if (t == null) return false;
+        String sq = squash(t);
+        return t.contains("whatsapp") || sq.contains("whatsapp")
+                || sq.contains("வாட்ஸ்அப்") || sq.contains("வாட்ஸாப்")
+                || sq.contains("வாட்சப்") || sq.contains("வாட்ஸ்ஆப்");
     }
     public static boolean isSmsCommand(String t) {
         return t != null && (t.contains(" sms") || t.startsWith("sms"));
@@ -923,9 +1062,11 @@ public class JarvisCore {
                 && System.currentTimeMillis() - externalLaunchAtMs < 5000;
     }
 
-    public void handleCommand(String raw) {
+    public void handleCommand(String raw) { executeCommand(raw); }
+
+    private void handleCommandInternal(String raw, boolean heardAlreadyShown) {
         String heardText = raw == null ? "" : raw.trim();
-        heard("கேட்டது: " + heardText);
+        if (!heardAlreadyShown) heard("கேட்டது: " + heardText);
         String t = normalizeCommand(heardText);
         // FIRST: WhatsApp / SMS (before help/example/app-open branches)
         if (isWhatsAppCommand(t)) { handleMessageCommand(t, "whatsapp"); return; }
