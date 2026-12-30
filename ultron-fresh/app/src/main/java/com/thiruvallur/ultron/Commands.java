@@ -10,7 +10,7 @@ public class Commands {
         {"செட்டிங்ஸ்","settings"},{"மேப்ஸ்","maps"},{"ஜிமெயில்","gmail"},{"டிரைவ்","drive"},
         {"பிளே ஸ்டோர்","playstore"},{"டார்ச்","torch"},{"செல்ஃபி","selfie"},{"அலாரம்","alarm"},
         {"மெசேஜ்","message"},{"மெசேஜ்","message"},{"ஓபன்","open"},{"பண்ணு","pannu"},{"பண்ணி","panni"},
-        {"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"ஜாக்கு","jack"},{"ஜாக்","jack"},{"ஜாக","jack"},{"ஜேக்","jack"},{"அல்ட்ரான்","ultron"},
+        {"ஹாய்","hi"},{"மில்க்குக்கு","milk ku"},{"மில்க்","milk"},{"ஜாக்கு","jack"},{"ஜாக்","jack"},{"ஜாக","jack"},{"ஜேக்","jack"},{"அல்ட்ரான்","ultron"},{"ஆல்ட்ரான்","ultron"},{"அல்ட்ரா","ultron"},
         {"ஜார்விஸ்","jarvis"},{"கால்","call"},{"பேட்டரி","battery"},{"நேரம்","time"},{"மணி","mani"},
         {"நாளைக்கு","naalaikku"},{"அண்ணாக்கு","anna ku"},{"அண்ணா","anna"},{"சந்தானம்","santhanam"},
         {"ரேவதி","revathi"},{"கீர்த்தி","keerthi"},{"ஹனிஷா","hanisha"},{"தேஷிவன்","theshivan"},
@@ -74,7 +74,7 @@ public class Commands {
     }
     // returns [name, message] or null
     public static String[] parseMessage(String raw){
-        String n=stripWake(raw); // leading "Jack" wake word only; contact named Jack later stays
+        String n=stripWake(raw); // leading "Ultron" wake only; contact named Jack later stays
         n=n.replace("whatsapp"," ").replace("message"," ").replace("open"," ")
            .replace("pannu"," ").replace("panni"," ").replace("ultron"," ").replace("jarvis"," ")
            .replaceAll(" +"," ").trim();
@@ -95,13 +95,13 @@ public class Commands {
         return new String[]{join(toks,0,nameEnd),join(toks,nameEnd,toks.size())};
     }
     // ---- v5: wake word is "Jack" only (Ultron/Milk/Jarvis removed) ----
-    // Word-boundary + leading position only: "Jack" / "ஜாக்" / "Jack call Vijay"
+    // Word-boundary + leading position only: "Ultron" / "அல்ட்ரான்" / "Ultron call Vijay"
     // wake; "Jack" inside command text ("call Jack", "message Jack hi",
     // own reply "சொல்லு Jack") must NOT false-trigger.
-    static final String[] WAKE={"jack"};
+    static final String[] WAKE={"ultron"};
     static boolean isWakeToken(String t){
-        // fuzzy mishears of "Jack" when recognizer catches only the tail
-        return t.equals("jack")||t.equals("jak")||t.equals("jaak")||t.equals("jacku");
+        // fuzzy mishears of "Ultron" (Tamil accent: altron/ultran)
+        return t.equals("ultron")||t.equals("altron")||t.equals("ultran")||t.equals("altran")||t.equals("ultronn");
     }
     public static boolean containsWake(String raw){
         String n=normalize(raw);
@@ -109,7 +109,7 @@ public class Commands {
         return isWakeToken(n.split(" ")[0]);
     }
     // command spoken together with wake word, or "" if wake only.
-    // Non-leading "jack" is left untouched (it may be a contact name).
+    // Non-leading words untouched (may be contact names).
     public static String stripWake(String raw){
         String n=normalize(raw);
         if(n.isEmpty())return n;
@@ -288,8 +288,8 @@ public class Commands {
         t=t.replaceAll("(?i)wikipedia|who is|what is|pathi|sollu|yaar|enna"," ");
         t=t.replace("பத்தி"," ").replace("சொல்லு"," ").replace("யார்"," ")
            .replace("விக்கிப்பீடியா"," ").replace("என்ன"," ");
-        // strip leading wake Jack
-        t=t.replaceAll("(?i)^jack\\s+","").replaceAll("^ஜாக்\\s+","");
+        // strip leading wake Ultron
+        t=t.replaceAll("(?i)^(ultron|altron)\\s+","").replaceAll("^அல்ட்ரான்\\s+","");
         return t.replaceAll(" +"," ").trim();
     }
     public static String parseMemory(String raw){

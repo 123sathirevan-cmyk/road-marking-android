@@ -14,7 +14,7 @@ cp $M/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx app/src/main/assets/kws/
 cp $M/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx app/src/main/assets/kws/decoder.int8.onnx
 cp $M/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx app/src/main/assets/kws/joiner.int8.onnx
 cp $M/tokens.txt app/src/main/assets/kws/tokens.txt
-printf '\xe2\x96\x81JA CK\n\xe2\x96\x81JA C K\n' > app/src/main/assets/kws/keywords.txt
+printf '\xe2\x96\x81 UL T R ON\n\xe2\x96\x81 U L T R ON\n\xe2\x96\x81A L T R ON\n\xe2\x96\x81 UL T R O N\n' > app/src/main/assets/kws/keywords.txt
 cp kws/aar/jni/arm64-v8a/libonnxruntime.so kws/aar/jni/arm64-v8a/libsherpa-onnx-jni.so app/libs/arm64-v8a/
 cp kws/aar/classes.jar app/libs/sherpa-onnx.jar
 cp kws/kotlin-stdlib.jar app/libs/

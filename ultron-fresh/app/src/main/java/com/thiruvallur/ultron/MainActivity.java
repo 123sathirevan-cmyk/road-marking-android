@@ -34,7 +34,8 @@ public class MainActivity extends Activity {
         bubbleLine=tv("",15,0xFF67E8F9,false); col.addView(bubbleLine);
         micBtn=btn("🎤 பேசுங்க JACK"); micBtn.setOnClickListener(v->toggleListen()); col.addView(micBtn);
         bubbleBtn=btn("🔵 BUBBLE ON (மேல மிதக்கும்)"); bubbleBtn.setOnClickListener(v->bubbleOn()); col.addView(bubbleBtn);
-        Button off=btn("BUBBLE OFF"); off.setOnClickListener(v->{stopService(new Intent(this,BubbleService.class));say("Bubble off Jack");}); col.addView(off);
+        Button off=btn("BUBBLE OFF"); off.setOnClickListener(v->{getSharedPreferences("u",0).edit().putBoolean("bubbleOn",false).apply();stopService(new Intent(this,BubbleService.class));say("Bubble off Jack");}); col.addView(off);
+        Button wakeTest=btn("🧪 WAKE TEST (Ultron கூப்பிடுங்க)"); wakeTest.setOnClickListener(v->wakeTest()); col.addView(wakeTest);
         wakeBtn=btn(""); wakeBtn.setOnClickListener(v->toggleWake()); col.addView(wakeBtn); updateWakeBtn();
         col.addView(tv("Wake word ON-னா background-ல கேட்டுக்கிட்டே இருக்கும், battery கொஞ்சம் அதிகம் use ஆகும் Jack",13,0xFF94A3B8,false));
         voiceBtn=btn("🎙 குரல் மாத்து"); voiceBtn.setOnClickListener(v->cycleVoice()); col.addView(voiceBtn);
@@ -55,10 +56,10 @@ public class MainActivity extends Activity {
             handler.postDelayed(()->{executed=false;execute(cmd);},500);return;}
         if(i.getBooleanExtra("listen",false))handler.postDelayed(this::startListen,500);}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
-    void updateWakeBtn(){if(wakeBtn!=null)wakeBtn.setText("👂 WAKE WORD (JACK): "+(wakeOn()?"ON":"OFF"));}
+    void updateWakeBtn(){if(wakeBtn!=null)wakeBtn.setText("👂 WAKE WORD (ULTRON): "+(wakeOn()?"ON":"OFF"));}
     void toggleWake(){boolean on=!wakeOn();
         getSharedPreferences("u",0).edit().putBoolean("wakeOn",on).apply();updateWakeBtn();
-        say(on?"Wake word on, Jack-னு கூப்பிட்டா வரும்":"Wake word off Jack");
+        say(on?"Wake word on, Ultron-னு கூப்பிட்டா வரும்":"Wake word off Jack");
         if(BubbleService.running){Intent i=new Intent(this,BubbleService.class);
             i.setAction(on?"WAKE_ON":"WAKE_OFF");
             try{startForegroundService(i);}catch(Exception ignored){}}}
@@ -86,17 +87,39 @@ public class MainActivity extends Activity {
             return;}
         startBubble();}
     void startBubble(){
-        try{startForegroundService(new Intent(this,BubbleService.class));}
-        catch(Exception e){action.setText("செய்தது: bubble error "+e.getMessage());say("Bubble start முடியல Jack");return;}
+        getSharedPreferences("u",0).edit().putBoolean("bubbleOn",true).apply();
+        // Clean restart: after an update the old service is dead/stale;
+        // stop first, then start fresh so KWS/wake state is rebuilt.
+        if(BubbleService.running){stopService(new Intent(this,BubbleService.class));
+            handler.postDelayed(this::startBubbleFresh,700);}
+        else startBubbleFresh();
         say("Bubble on Jack, சின்ன வட்டம் மிதக்கும்");
-        handler.postDelayed(this::updateBubbleLine,800);}
+        handler.postDelayed(this::updateBubbleLine,1600);}
+    void startBubbleFresh(){
+        try{startForegroundService(new Intent(this,BubbleService.class));}
+        catch(Exception e){action.setText("செய்தது: bubble error "+e.getMessage());say("Bubble start முடியல Jack");}}
+    void wakeTest(){
+        if(!Settings.canDrawOverlays(this)){bubbleOn();return;}
+        getSharedPreferences("u",0).edit().putBoolean("bubbleOn",true).putBoolean("wakeOn",true).apply();
+        updateWakeBtn();
+        if(BubbleService.running){Intent i=new Intent(this,BubbleService.class);
+            i.setAction("WAKE_TEST");
+            try{startForegroundService(i);}catch(Exception ignored){}}
+        else startBubbleFresh();
+        action.setText("செய்தது: Wake test — home screen போய் Ultron-னு கூப்பிடுங்க Jack");
+        handler.postDelayed(this::updateBubbleLine,1200);}
     void updateBubbleLine(){
         boolean overlay=Settings.canDrawOverlays(this);
         String err=getSharedPreferences("u",0).getString("bubbleError","");
         bubbleLine.setText("Bubble: "+(BubbleService.running?"ON ✓":"OFF")
             +"  |  மேல காட்டு permission: "+(overlay?"✓":"✗")
             +(err!=null&&!err.isEmpty()?"  |  error: "+err:"")
-            +"\n"+getSharedPreferences("u",0).getString("wakeMode","Wake: -"));
+            +"\n"+getSharedPreferences("u",0).getString("wakeMode","Wake: -")
+            +"\nDiag: "+getSharedPreferences("u",0).getString("kwsDiag","-")
+            +"\nSelf-check: mic "+ok(Manifest.permission.RECORD_AUDIO)
+            +" recognizer "+(SpeechRecognizer.isRecognitionAvailable(this)?"✓":"✗")
+            +" command-route "+(Commands.route("WhatsApp open panni message pannu").equals("whatsapp")?"✓":"✗")
+            +" wake=Ultron");
         if(err!=null&&!err.isEmpty()&&!BubbleService.running)
             action.setText("செய்தது: bubble error "+err);}
     Runnable bubbleRefresh=new Runnable(){public void run(){updateBubbleLine();
@@ -106,7 +129,11 @@ public class MainActivity extends Activity {
         else BubbleService.activityForeground=true;
         updatePerm();updateBubbleLine();updateWakeBtn();
         handler.removeCallbacks(bubbleRefresh);handler.postDelayed(bubbleRefresh,2000);
-        if(pendingBubble&&Settings.canDrawOverlays(this)){pendingBubble=false;startBubble();}}
+        if(pendingBubble&&Settings.canDrawOverlays(this)){pendingBubble=false;startBubble();}
+        else if(getSharedPreferences("u",0).getBoolean("bubbleOn",false)
+                &&Settings.canDrawOverlays(this)&&!BubbleService.running){
+            startBubbleFresh(); // update/reboot killed service: bring bubble back
+            handler.postDelayed(this::updateBubbleLine,1200);}}
     // ---- TTS ----
     void initTts(){tts=new TextToSpeech(this,st->{
         if(st!=TextToSpeech.SUCCESS){voiceLine.setText("குரல்: TTS இல்ல");return;}
@@ -189,6 +216,8 @@ public class MainActivity extends Activity {
         super.onStop();}
     void startListen(){startListen(false);}
     void startListen(boolean isRetry){BubbleService.activityListening=true;
+        // Command priority: service must fully release mic/recognizer NOW
+        // (synchronous), whatever bubble/wake/KWS state it is in.
         if(BubbleService.instance!=null)BubbleService.instance.onActivityForeground();
         if(sessionActive)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPerms();return;}

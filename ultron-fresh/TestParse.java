@@ -10,6 +10,8 @@ public class TestParse{
  public static void main(String[]a){
   t("ஓபன் இன்ஸ்டாகிராம்","instagram");
   t("வாட்ஸ் அப்ல மில்க் ஹாய் மெசேஜ் பண்ணு","whatsapp");
+  t("WhatsApp open panni message pannu","whatsapp");
+  t("Ultron WhatsApp open panni Milk hi message pannu","whatsapp");
   eq(Arrays.toString(Commands.parseMessage("வாட்ஸ் அப்ல மில்க் ஹாய் மெசேஜ் பண்ணு")),"[milk, hi]","parse milk");
   eq(Arrays.toString(Commands.parseMessage("WhatsApp-la Santhanam anna-ku naalaikku varen-nu message pannu")),"[santhanam anna, naalaikku varen]","parse santhanam");
   t("torch on pannu","torch"); t("alarm 7 mani","alarm"); t("50 m2 bag evlo","bag");
@@ -34,36 +36,32 @@ public class TestParse{
   eq(Commands.bestApp("gallery திற",labels),2,"app gallery");
   eq(Commands.bestApp("calculator open pannu",labels),6,"app calculator");
   eq(Commands.bestApp("phonepe open",labels),7,"app phonepe");
-  // v5 wake = "Jack" only, leading word; old names must NOT wake
-  eq(Commands.containsWake("Jack"),true,"wake jack");
-  eq(Commands.containsWake("ஜாக்"),true,"wake tamil jack");
-  eq(Commands.containsWake("ஜாக்கு"),true,"wake tamil jacku");
-  eq(Commands.containsWake("Jack call Vijay"),true,"wake jack+cmd");
-  eq(Commands.containsWake("ஜாக் கால் விஜய்"),true,"wake tamil jack+cmd");
-  eq(Commands.containsWake("Ultron"),false,"no wake ultron");
-  eq(Commands.containsWake("அல்ட்ரான்"),false,"no wake tamil ultron");
+  // v12 wake = "Ultron" only, leading word; Jack must NOT wake
+  eq(Commands.containsWake("Ultron"),true,"wake ultron");
+  eq(Commands.containsWake("அல்ட்ரான்"),true,"wake tamil ultron");
+  eq(Commands.containsWake("Ultron call Vijay"),true,"wake ultron+cmd");
+  eq(Commands.containsWake("அல்ட்ரான் கால் விஜய்"),true,"wake tamil ultron+cmd");
+  eq(Commands.containsWake("altron"),true,"wake fuzzy altron");
+  eq(Commands.containsWake("Jack"),false,"no wake jack");
+  eq(Commands.containsWake("ஜாக்"),false,"no wake tamil jack");
   eq(Commands.containsWake("Jarvis"),false,"no wake jarvis");
   eq(Commands.containsWake("Milk"),false,"no wake milk");
-  eq(Commands.containsWake("மில்க்"),false,"no wake tamil milk");
-  // false triggers: Jack inside command text / own reply
-  eq(Commands.containsWake("call Jack"),false,"no false call jack");
+  eq(Commands.containsWake("call Ultron"),false,"no false call ultron");
   eq(Commands.containsWake("சொல்லு Jack"),false,"no false own reply");
   eq(Commands.containsWake("WhatsApp-la Jack hi message pannu"),false,"no false msg jack");
-  eq(Commands.containsWake("jacket open pannu"),false,"no false jacket");
-  eq(Commands.stripWake("Jack call Santhanam anna"),"call santhanam anna","wake+cmd");
-  eq(Commands.stripWake("ஜாக் கால் விஜய்"),"call vijay","wake tamil+cmd");
-  eq(Commands.stripWake("Jack"),"","wake only");
-  eq(Commands.stripWake("ஜாக்"),"","wake tamil only");
+  eq(Commands.stripWake("Ultron call Santhanam anna"),"call santhanam anna","wake+cmd");
+  eq(Commands.stripWake("அல்ட்ரான் கால் விஜய்"),"call vijay","wake tamil+cmd");
+  eq(Commands.stripWake("Ultron"),"","wake only");
   eq(Commands.stripWake("call Jack"),"call jack","strip keeps contact jack");
   t("call Santhanam anna","call"); eq(Commands.parseCall("call Santhanam anna"),"santhanam anna","call santhanam");
   t("சந்தானம் அண்ணாக்கு கால் பண்ணு","call");
   eq(Commands.parseCall("சந்தானம் அண்ணாக்கு கால் பண்ணு"),"santhanam anna","call tamil santhanam");
   eq(Commands.parseCall("call Vijay"),"vijay","call vijay");
   eq(Commands.parseCall("call Milk"),"milk","call milk");
-  eq(Commands.parseCall("Jack call Vijay"),"vijay","call wake vijay");
-  eq(Commands.parseCall("ஜாக் கால் விஜய்"),"vijay","call wake tamil vijay");
+  eq(Commands.parseCall("Ultron call Vijay"),"vijay","call wake vijay");
+  eq(Commands.parseCall("அல்ட்ரான் கால் விஜய்"),"vijay","call wake tamil vijay");
   eq(Commands.parseCall("call Jack"),"jack","call jack contact");
-  eq(Arrays.toString(Commands.parseMessage("Jack WhatsApp-la Milk hi message pannu")),"[milk, hi]","msg wake+milk");
+  eq(Arrays.toString(Commands.parseMessage("Ultron WhatsApp-la Milk hi message pannu")),"[milk, hi]","msg wake+milk");
   eq(Arrays.toString(Commands.parseMessage("WhatsApp-la Jack hi message pannu")),"[jack, hi]","msg contact jack");
   ge(Commands.contactScore("vijay","Vijay"),92,"contact vijay");
   // v5 female voice preference
@@ -74,9 +72,8 @@ public class TestParse{
   if(!(Commands.voiceScore("ta-in-x-tac-local")>Commands.voiceScore("ta-in-x-tad-network")))System.exit(1);
   if(!(Commands.voiceScore("ta-IN-female")>Commands.voiceScore("ta-IN-male")))System.exit(1);
   if(!(Commands.voiceScore("ta-IN-PallaviNeural")>0))System.exit(1);
-  eq(Commands.containsWake("jak"),true,"wake fuzzy jak");
-  eq(Commands.containsWake("ஜாக"),true,"wake fuzzy tamil jaak");
-  eq(Commands.stripWake("jak call Vijay"),"call vijay","strip fuzzy jak");
+  eq(Commands.containsWake("ultran"),true,"wake fuzzy ultran");
+  eq(Commands.stripWake("altron call Vijay"),"call vijay","strip fuzzy altron");
   // v11 PDF ideas
   t("weather enna","weather"); t("மழை வருமா","weather"); t("வானிலை என்ன","weather");
   t("100 dollar evlo rupee","currency"); t("dollar rate enna","currency");

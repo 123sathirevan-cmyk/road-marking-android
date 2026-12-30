@@ -6,8 +6,8 @@ import java.util.*;
 import com.k2fsa.sherpa.onnx.*;
 // v10: offline keyword spotting (sherpa-onnx) on continuous AudioRecord.
 // NO SpeechRecognizer for wake -> mic indicator stays steady, no on/off cycling.
-// Recognizer only opens AFTER "Jack" spotted, for the command.
-// Bubble + wake word. Wake flow: hear "Jack" (leading word only) -> speak "சொல்லு Jack" ->
+// Recognizer only opens AFTER "Ultron" spotted, for the command.
+// Bubble + wake word. Wake flow: hear "Ultron" (leading word only) -> speak "சொல்லு Jack" ->
 // open MainActivity listening once (same stable command path) -> back to wake listening.
 // No continuous command loop here; that caused regressions in the old app.
 public class BubbleService extends Service {
@@ -26,13 +26,15 @@ public class BubbleService extends Service {
     // VAD wake architecture (v7): AudioRecord captures CONTINUOUSLY (steady mic
     // indicator, no on/off cycling) and a low-CPU energy VAD watches for speech.
     // Only when speech energy is detected do we hand the mic to SpeechRecognizer
-    // briefly to check for "Jack" / a command. If AudioRecord fails, fall back
+    // briefly to check for "Ultron" / a command. If AudioRecord fails, fall back
     // to the v6 recognizer-loop.
     private AudioRecord vadRec; private Thread vadThread;
     private volatile boolean vadRunning=false, vadFallback=false, checkingSpeech=false;
     private int checkRetry=0;
     private KeywordSpotter kws; private volatile boolean kwsFailed=false;
+    private volatile int captureGen=0; // bumped on stop: stale KWS/VAD threads must not wake/fallback
     public static volatile String wakeMode="";
+    void diag(String d){getSharedPreferences("u",0).edit().putString("kwsDiag",d).apply();}
     public IBinder onBind(Intent i){return null;}
     void saveError(String e){getSharedPreferences("u",0).edit().putString("bubbleError",e).apply();}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
@@ -42,8 +44,11 @@ public class BubbleService extends Service {
     // released (v7 kept VAD holding mic, so speaking in app with bubble ON
     // failed). App background + bubble ON -> VAD wake active.
     public void onActivityForeground(){
+        // SYNCHRONOUS mic release: MainActivity command listening starts
+        // right after this call; async release raced it and broke commands
+        // when bubble was ON. Command path has priority over wake, always.
         activityForeground=true;
-        handler.post(()->{stopWake();status("Wake: paused (app open) ✓");});
+        stopWake();status("Wake: paused (app open) ✓ mic released");
     }
     public void onActivityBackground(){
         activityForeground=false; activityListening=false;
@@ -82,7 +87,7 @@ public class BubbleService extends Service {
             PendingIntent pi=PendingIntent.getActivity(this,0,open,
                 PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Notification n=new Notification.Builder(this,"ultron").setContentTitle("Ultron ready")
-                .setContentText("Jack-னு கூப்பிடுங்க, அல்லது bubble tap பண்ணுங்க")
+                .setContentText("Ultron-னு கூப்பிடுங்க, அல்லது bubble tap பண்ணுங்க")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(pi).build();
             if(Build.VERSION.SDK_INT>=34)
                 startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -111,7 +116,7 @@ public class BubbleService extends Service {
                         case MotionEvent.ACTION_UP:
                             long dt=System.currentTimeMillis()-down;
                             if(Math.abs(e.getRawX()-dx)<tapSlop&&Math.abs(e.getRawY()-dy)<tapSlop){
-                                if(dt>700){Toast.makeText(BubbleService.this,"Bubble OFF",Toast.LENGTH_SHORT).show();stopSelf();}
+                                if(dt>700){getSharedPreferences("u",0).edit().putBoolean("bubbleOn",false).apply();Toast.makeText(BubbleService.this,"Bubble OFF",Toast.LENGTH_SHORT).show();stopSelf();}
                                 else openListen(null);
                             } return true;
                     } return false;
@@ -128,6 +133,14 @@ public class BubbleService extends Service {
         else if(i!=null&&"WAKE_ON".equals(i.getAction()))scheduleWake(600);
         else if(i!=null&&"ACTIVITY_FG".equals(i.getAction()))onActivityForeground();
         else if(i!=null&&"ACTIVITY_BG".equals(i.getAction()))onActivityBackground();
+        else if(i!=null&&"WAKE_TEST".equals(i.getAction())){
+            // Clean wake restart + diagnostics for screenshot
+            waking=false;sessionActive=false;checkingSpeech=false;vadFallback=false;kwsFailed=false;
+            stopWake();
+            diag("wake test: mic="+(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED?"✓":"✗")
+                +" overlay="+(Settings.canDrawOverlays(this)?"✓":"✗")+" wakeOn="+wakeOn()+" fg="+activityForeground);
+            status("Wake: test restart… (Ultron-னு கூப்பிடுங்க)");
+            if(!activityForeground)scheduleWake(500); startWatchdog();}
         return START_STICKY;
     }
     void openListen(String command){
@@ -189,17 +202,17 @@ public class BubbleService extends Service {
         startRecognizerWake();
     }
 
-    // Offline keyword spotter: AudioRecord PCM -> sherpa-onnx KWS ("Jack").
+    // Offline keyword spotter: AudioRecord PCM -> sherpa-onnx KWS ("Ultron").
     // Mic never cycles; recognizer is not involved until keyword spotted.
     boolean startKws(){
         try{
             int sr=16000;
             int min=AudioRecord.getMinBufferSize(sr,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0)throw new Exception("no buffer");
-            vadRec=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,sr,
+            vadRec=new AudioRecord(MediaRecorder.AudioSource.MIC,sr,
                 AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,sr*2));
             if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
-            vadRunning=true; status("Wake: offline KWS starting…");
+            vadRunning=true; final int gen=++captureGen; status("Wake: offline KWS starting…");
             if(orb!=null)orb.setState(1);
             vadThread=new Thread(()->{
                 try{
@@ -215,7 +228,7 @@ public class BubbleService extends Service {
                         cfg.setFeatConfig(new FeatureConfig(16000,80,0.0f));
                         cfg.setModelConfig(mc); cfg.setMaxActivePaths(4);
                         cfg.setKeywordsFile("kws/keywords.txt");
-                        cfg.setKeywordsScore(1.5f); cfg.setKeywordsThreshold(0.2f);
+                        cfg.setKeywordsScore(2.0f); cfg.setKeywordsThreshold(0.15f);
                         cfg.setNumTrailingBlanks(1);
                         kws=new KeywordSpotter(getAssets(),cfg);
                     }
@@ -224,10 +237,14 @@ public class BubbleService extends Service {
                     if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
                         throw new Exception("not recording");
                     handler.post(()->status("Wake: offline KWS \u2713 (Jack-\u0ba9\u0bc1 \u0b95\u0bc2\u0baa\u0bcd\u0baa\u0bbf\u0b9f\u0bc1\u0b99\u0bcd\u0b95)"));
-                    short[] buf=new short[1600]; float[] samples=new float[1600];
-                    while(vadRunning){
+                    short[] buf=new short[1600]; float[] samples=new float[1600]; long frames=0; int errReads=0;
+                    while(vadRunning&&gen==captureGen){
                         int n=vadRec.read(buf,0,buf.length);
-                        if(n<=0){Thread.sleep(10);continue;}
+                        if(n<0){if(++errReads>50)throw new Exception("AudioRecord read error "+n);Thread.sleep(10);continue;}
+                        if(n==0){Thread.sleep(10);continue;}
+                        if(++frames%20==0){double sm=0;for(int i=0;i<n;i++)sm+=(double)buf[i]*buf[i];
+                            final int rms=(int)Math.sqrt(sm/n);
+                            handler.post(()->diag("KWS listening, mic level="+rms+" (pesum pothu 500+ varanum)"));}
                         for(int i=0;i<n;i++)samples[i]=buf[i]/32768.0f;
                         stream.acceptWaveform(n==buf.length?samples:java.util.Arrays.copyOf(samples,n),16000);
                         while(kws.isReady(stream)){
@@ -244,24 +261,25 @@ public class BubbleService extends Service {
                     }
                     stream.release();
                 }catch(Throwable e){
-                    if(vadRunning){ // genuine failure -> v9 fallback path
+                    if(vadRunning&&gen==captureGen){ // genuine failure -> v9 fallback path
                         kwsFailed=true;
                         handler.post(()->{stopVadCapture();
-                            status("Wake: KWS fallback (VAD+recognizer) - "+e.getClass().getSimpleName());
+                            status("Wake: KWS fallback (VAD+recognizer)");diag("KWS FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage());
                             scheduleWake(300);});
                     }
-                }finally{vadRunning=false;}
+                }finally{if(gen==captureGen)vadRunning=false;}
             },"ultron-kws");
             vadThread.setDaemon(true); vadThread.start();
             return true;
         }catch(Throwable e){
-            kwsFailed=true; stopVadCapture(); return false;
+            kwsFailed=true; diag("KWS start FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage());
+            stopVadCapture(); return false;
         }
     }
     // Keyword spotted offline: speak reply, then command listening opens.
     void wakeNow(){
         if(waking||activityForeground||activityListening){scheduleWake(800);return;}
-        stopWake(); waking=true; status("Wake: \"Jack\" \u0b95\u0bc7\u0b9f\u0bcd\u0b9f\u0ba4\u0bc1 \u2713 (offline KWS)");
+        stopWake(); waking=true; status("Wake: \"Ultron\" \u0b95\u0bc7\u0b9f\u0bcd\u0b9f\u0ba4\u0bc1 \u2713 (offline KWS)");diag("last spot (KWS): "+new java.util.Date());
         if(orb!=null)orb.setState(2);
         unmuteBeep();
         if(ttsReady)tts.speak("\u0b9a\u0bca\u0bb2\u0bcd\u0bb2\u0bc1 Jack",TextToSpeech.QUEUE_FLUSH,null,"wake1");
@@ -275,17 +293,17 @@ public class BubbleService extends Service {
             int sr=16000;
             int min=AudioRecord.getMinBufferSize(sr,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0)throw new Exception("no buffer");
-            vadRec=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,sr,
+            vadRec=new AudioRecord(MediaRecorder.AudioSource.MIC,sr,
                 AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,sr));
             if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
             vadRec.startRecording();
             if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new Exception("not recording");
-            vadRunning=true; status("Wake: VAD கேக்குது ✓ (Jack-னு கூப்பிடுங்க)");
+            vadRunning=true; final int gen=++captureGen; status("Wake: VAD கேக்குது ✓ (Ultron-னு கூப்பிடுங்க)");
             if(orb!=null)orb.setState(1);
             vadThread=new Thread(()->{
                 short[] buf=new short[320]; // 20ms frames @16k
                 double noise=300; int loud=0;
-                while(vadRunning){
+                while(vadRunning&&gen==captureGen){
                     int n;
                     try{n=vadRec.read(buf,0,buf.length);}catch(Exception e){break;}
                     if(n<=0){try{Thread.sleep(20);}catch(Exception ignored){}continue;}
@@ -301,7 +319,7 @@ public class BubbleService extends Service {
                         break; // thread ends; recognizer check takes mic
                     }}else loud=0;
                 }
-                vadRunning=false; // thread ended (error/trigger): allow restart
+                if(gen==captureGen)vadRunning=false; // thread ended: allow restart
             },"ultron-vad");
             vadThread.setDaemon(true); vadThread.start();
             return true;
@@ -311,12 +329,13 @@ public class BubbleService extends Service {
         }
     }
     void stopVadCapture(){
+        captureGen++; // invalidate any running KWS/VAD thread immediately
         vadRunning=false;
         if(vadRec!=null){try{vadRec.stop();}catch(Exception ignored){}
             try{vadRec.release();}catch(Exception ignored){} vadRec=null;}
     }
     // Speech energy heard while in wake mode: briefly check with recognizer.
-    // Jack may say "Jack" then command, or "Jack call Vijay" in one breath;
+    // Jack may say "Ultron" then command, or "Ultron call Vijay" in one breath;
     // recognizer may catch the tail, so a known command also counts as wake.
     void onSpeechEnergy(){
         stopVadCapture();
@@ -369,7 +388,7 @@ public class BubbleService extends Service {
                     boolean wasChecking=checkingSpeech; checkingSpeech=false;
                     if(m!=null&&!m.isEmpty())status("Wake: heard \""+m.get(0)+"\"");
                     if(m!=null)for(String alt:m)if(checkWake(alt))return;
-                    // VAD triggered on "Jack ..." and recognizer caught only the
+                    // VAD triggered on "Ultron ..." and recognizer caught only the
                     // command tail: a known command in wake mode = wake + command.
                     if(wasChecking&&m!=null)for(String alt:m)
                         if(!Commands.route(alt).equals("unknown")){openListen(alt);return;}
@@ -420,10 +439,10 @@ public class BubbleService extends Service {
         String rest=Commands.stripWake(heard);
         stopWake();
         if(!rest.isEmpty()&&!Commands.route(rest).equals("unknown")){
-            openListen(rest); // "Jack call Santhanam anna" together
+            openListen(rest); // "Ultron call Santhanam anna" together
             return true;
         }
-        waking=true; status("Wake: \"Jack\" கேட்டது ✓");
+        waking=true; status("Wake: \"Ultron\" கேட்டது ✓"); diag("last spot (recognizer): "+new java.util.Date());
         if(orb!=null)orb.setState(2);
         unmuteBeep();
         if(ttsReady)tts.speak("சொல்லு Jack",TextToSpeech.QUEUE_FLUSH,null,"wake1");
