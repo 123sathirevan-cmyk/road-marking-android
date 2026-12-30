@@ -104,7 +104,7 @@ public class BubbleService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
             lp.gravity=Gravity.TOP|Gravity.START; lp.x=24; lp.y=320;
-            final float tapSlop=28*getResources().getDisplayMetrics().density;
+            final float tapSlop=18*getResources().getDisplayMetrics().density;
             orb.setOnTouchListener(new View.OnTouchListener(){
                 float dx,dy; int sx,sy; long down;
                 public boolean onTouch(View v,MotionEvent e){
@@ -115,11 +115,12 @@ public class BubbleService extends Service {
                                 lp.x=sx+(int)(e.getRawX()-dx);lp.y=sy+(int)(e.getRawY()-dy);
                                 try{wm.updateViewLayout(orb,lp);}catch(Exception ignored){}}
                             return true;
+                        case MotionEvent.ACTION_CANCEL: return true;
                         case MotionEvent.ACTION_UP:
                             long dt=System.currentTimeMillis()-down;
                             if(Math.abs(e.getRawX()-dx)<tapSlop&&Math.abs(e.getRawY()-dy)<tapSlop){
-                                if(dt>700){getSharedPreferences("u",0).edit().putBoolean("bubbleOn",false).apply();Toast.makeText(BubbleService.this,"Bubble OFF",Toast.LENGTH_SHORT).show();stopSelf();}
-                                else openListen(null);
+                                if(dt>900){getSharedPreferences("u",0).edit().putBoolean("bubbleOn",false).apply();Toast.makeText(BubbleService.this,"Bubble OFF",Toast.LENGTH_SHORT).show();stopSelf();}
+                                else{Toast.makeText(BubbleService.this,"Ultron listening / கேக்குறேன் Jack",Toast.LENGTH_SHORT).show();openListen(null);}
                             } return true;
                     } return false;
                 }});
@@ -145,14 +146,24 @@ public class BubbleService extends Service {
             if(!activityForeground)scheduleWake(500); startWatchdog();}
         return START_STICKY;
     }
-    void openListen(String command){
+    void openListen(String command){openActivity(command,false);}
+    void openWakeCheck(){openActivity(null,true);}
+    void openActivity(String command,boolean wakeCheck){
         stopWake(); unmuteBeep();
         Intent i=new Intent(this,MainActivity.class);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        i.setAction("com.thiruvallur.ultron.OPEN_"+System.currentTimeMillis());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP
+            |Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         if(command!=null&&!command.trim().isEmpty())i.putExtra("command",command);
+        else if(wakeCheck)i.putExtra("wakeCheck",true);
         else i.putExtra("listen",true);
-        try{startActivity(i);}catch(Exception e){saveError("open: "+e.getMessage());}
-        // activity foreground pauses wake; this timer resumes if activity never came front
+        // PendingIntent send: direct startActivity from a background service is
+        // blocked/throttled on Android 14/Samsung; a PendingIntent (same as the
+        // notification tap) is exempt and reliably brings the activity front.
+        try{PendingIntent pi=PendingIntent.getActivity(this,(int)(System.currentTimeMillis()%100000),i,
+                PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+            pi.send();}
+        catch(Exception e){try{startActivity(i);}catch(Exception e2){saveError("open: "+e2.getMessage());}}
         scheduleWake(20000);
     }
     // ---- wake word listening (service only, bubble ON + toggle ON) ----
@@ -219,7 +230,7 @@ public class BubbleService extends Service {
             if(vadRec.getState()!=AudioRecord.STATE_INITIALIZED)throw new Exception("not init");
             vadRec.startRecording();
             if(vadRec.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new Exception("not recording");
-            vadRunning=true; checkingSpeech=false; lastVadFrameMs=System.currentTimeMillis(); final int gen=++captureGen; status("Wake: mic ON steady ✓"); diag("mic ON steady (v19 English+Tamil, recognizer only on speech)");
+            vadRunning=true; checkingSpeech=false; lastVadFrameMs=System.currentTimeMillis(); final int gen=++captureGen; status("Wake: mic ON steady ✓"); diag("mic ON steady (v20 bubble+wake fix)");
             if(orb!=null)orb.setState(1);
             vadThread=new Thread(()->{
                 short[] buf=new short[320]; // 20ms frames @16k
@@ -268,8 +279,9 @@ public class BubbleService extends Service {
         stopVadCapture();
         if(!running||!wakeOn()||waking||activityForeground||activityListening){checkingSpeech=false;scheduleWake(800);return;}
         if(audio!=null&&audio.getMode()!=AudioManager.MODE_NORMAL){checkingSpeech=false;scheduleWake(3000);return;} // in a call
-        checkingSpeech=true; checkRetry=0; checkLang="ta-IN"; status("Wake: checking… (சத்தம் கேட்டது)");
-        startRecognizerWake();
+        checkingSpeech=true; status("Wake: speech heard, opening check…");
+        diag("VAD speech -> activity wake-check (v20)");
+        openWakeCheck(); // recognizer runs in activity, where it works
     }
     void startRecognizerWake(){
         if(!SpeechRecognizer.isRecognitionAvailable(this))return;

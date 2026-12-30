@@ -13,7 +13,7 @@ public class MainActivity extends Activity {
     Handler handler=new Handler(Looper.getMainLooper()); String lastPartial="";
     List<String[]> pendingChoices=null; String pendingMsg=""; String pendingKind="whatsapp"; int pendingRetries=0; List<String[]> appCache=null;
     Runnable partialExec,listenTimeout; boolean listenerSet=false,sessionActive=false,beepMuted=false; int listenRetry=0;
-    boolean partialScheduled=false; boolean lastEnglish=false; String listenLang="ta-IN";
+    boolean partialScheduled=false; boolean lastEnglish=false; String listenLang="ta-IN"; boolean wakeCheck=false;
 
     protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -55,7 +55,10 @@ public class MainActivity extends Activity {
         String cmd=i.getStringExtra("command");
         if(cmd!=null&&!cmd.trim().isEmpty()){heard.setText("Heard / கேட்டது: "+cmd);
             handler.postDelayed(()->{executed=false;execute(cmd);},500);return;}
-        if(i.getBooleanExtra("listen",false))handler.postDelayed(this::startListen,500);}
+        if(i.getBooleanExtra("wakeCheck",false)){wakeCheck=true;
+            status.setText("🟢 Listening / கேக்குறேன் Jack...");
+            handler.postDelayed(this::startListen,350);return;}
+        if(i.getBooleanExtra("listen",false))handler.postDelayed(this::startListen,350);}
     boolean wakeOn(){return getSharedPreferences("u",0).getBoolean("wakeOn",true);}
     void updateWakeBtn(){if(wakeBtn!=null)wakeBtn.setText("👂 WAKE WORD (ULTRON): "+(wakeOn()?"ON":"OFF"));}
     void toggleWake(){boolean on=!wakeOn();
@@ -282,6 +285,7 @@ public class MainActivity extends Activity {
                     status.setText("🟢 Listening / கேக்குறேன் Jack, speak / பேசுங்க...");
                     handler.postDelayed(()->startListen(true),100);return;}
                 finishListening();
+                if(wakeCheck){wakeCheck=false;moveTaskToBack(true);return;}
                 status.setText("Ready Jack. Tap mic / Mic தட்டி பேசுங்க.");}
             public void onResults(Bundle r){
                 ArrayList<String> m=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -328,7 +332,7 @@ public class MainActivity extends Activity {
                     &&Commands.isClearCommand(lastPartial)){
                 String cmd=lastPartial;finishListening();
                 try{rec.cancel();}catch(Exception ignored){}execute(cmd);}
-            else stopListen();}};
+            else{stopListen();if(wakeCheck){wakeCheck=false;moveTaskToBack(true);}}}};
         handler.postDelayed(listenTimeout,14000);
         muteBeep();
         try{rec.startListening(i);}catch(Exception e){sessionActive=false;
@@ -339,6 +343,18 @@ public class MainActivity extends Activity {
         status.setText("Ready Jack. Tap mic / Mic தட்டி பேசுங்க.");}
     // ---- Execute ----
     void execute(String raw){
+        if(wakeCheck){
+            if(Commands.containsWake(raw)){
+                String rest=Commands.stripWake(raw); wakeCheck=false;
+                if(!rest.isEmpty()&&!Commands.route(rest).equals("unknown")){execute(rest);return;}
+                say("சொல்லு Jack"); executed=false;
+                handler.postDelayed(this::startListen,900); return;}
+            if(Commands.route(raw).equals("unknown")){
+                // Not Ultron / not a command: quietly go back to background,
+                // bubble wake resumes via onStop.
+                wakeCheck=false; finishListening(); moveTaskToBack(true); return;}
+            wakeCheck=false; // known command spoken in background: do it
+        }
         if(executed)return; executed=true;
         finishListening();
         if(pendingChoices!=null){pickPending(raw);setState(0);return;}
