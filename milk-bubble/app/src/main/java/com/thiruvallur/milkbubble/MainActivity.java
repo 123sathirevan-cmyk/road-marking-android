@@ -20,14 +20,14 @@ public class MainActivity extends Activity {
 
         TextView title = tv("🥛 MILK", 40, Color.rgb(120,240,255), true);
         title.setGravity(Gravity.CENTER); root.addView(title);
-        TextView sub = tv("Tap bubble → milk open aagum, voice-la pesunga\nகுமிழியைத் தட்டுங்க → milk திறக்கும், குரலில் பேசுங்க", 17, Color.WHITE, false);
+        TextView sub = tv("Tap bubble → small panel angaye varum, pesunga\nகுமிழியைத் தட்டுங்க → சின்ன panel அங்கேயே வரும்", 17, Color.WHITE, false);
         sub.setGravity(Gravity.CENTER); root.addView(sub);
 
         BubbleView orb = new BubbleView(this);
         LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(280, 280);
         op.gravity = Gravity.CENTER_HORIZONTAL; op.setMargins(0, 32, 0, 32);
         orb.setLayoutParams(op);
-        orb.setOnClickListener(v -> OpenMilk.open(this));
+        orb.setOnClickListener(v -> startActivity(new Intent(this, PanelActivity.class)));
         root.addView(orb);
 
         status = tv("", 16, Color.rgb(160,230,255), false);
@@ -38,12 +38,13 @@ public class MainActivity extends Activity {
         Button off = btn("BUBBLE OFF / குமிழி OFF");
         off.setOnClickListener(v -> { stopService(new Intent(this, BubbleService.class)); refresh(); });
         root.addView(off);
-        Button open = btn("🥛 MILK OPEN / milk திற");
-        open.setOnClickListener(v -> OpenMilk.open(this)); root.addView(open);
+        Button open = btn("🥛 PANEL OPEN / panel திற");
+        open.setOnClickListener(v -> startActivity(new Intent(this, PanelActivity.class))); root.addView(open);
 
         TextView note = tv("\nBubble-a drag panni nagathalam. Long-press panna bubble off aagum.\nகுமிழியை இழுத்து நகர்த்தலாம். நீண்ட நேரம் அழுத்தினால் off ஆகும்.", 14, Color.LTGRAY, false);
         note.setGravity(Gravity.CENTER); root.addView(note);
         setContentView(sv);
+        requestPermissions(new String[]{"android.permission.RECORD_AUDIO","android.permission.CALL_PHONE","android.permission.READ_CONTACTS","android.permission.POST_NOTIFICATIONS"}, 1);
     }
     @Override protected void onResume() { super.onResume(); refresh(); }
     private void refresh() {

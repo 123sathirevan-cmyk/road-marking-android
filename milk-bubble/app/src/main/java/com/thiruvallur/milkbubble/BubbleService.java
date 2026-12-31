@@ -63,8 +63,9 @@ public class BubbleService extends Service {
                             Toast.makeText(BubbleService.this, "Milk Bubble OFF", Toast.LENGTH_SHORT).show();
                             stopSelf();
                         } else if (!moved) { // tap = open milk
-                            Toast.makeText(BubbleService.this, "milk open aagudhu Jack…", Toast.LENGTH_SHORT).show();
-                            OpenMilk.open(BubbleService.this);
+                            Intent pi = new Intent(BubbleService.this, PanelActivity.class);
+                            pi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(pi);
                         }
                         return true;
                 }
