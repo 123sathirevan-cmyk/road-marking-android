@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Milk Assistant</string>
+    <string name="accessibility_desc">Milk Assistant screen actions: only when you command by voice, it can tap, scroll and type for you. It never reads passwords or OTP, never takes screenshots, and asks before Buy/Pay/Send buttons.</string>
+</resources>

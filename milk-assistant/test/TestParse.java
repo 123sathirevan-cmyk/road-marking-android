@@ -1,0 +1,53 @@
+import com.thiruvallur.milkassistant.Parser;
+public class TestParse {
+    static int pass = 0, fail = 0;
+    static void check(String input, String expect) {
+        String got = Parser.parse(input).toString();
+        if (got.equals(expect)) { pass++; }
+        else { fail++; System.out.println("FAIL: [" + input + "] got " + got + " want " + expect); }
+    }
+    public static void main(String[] a) {
+        check("வாட்ஸ் அப் ஓபன் பண்ணி மில்க்குக்கு ஹாய் மெசேஜ் பண்ணு", "WHATSAPP|milk|hi");
+        check("வாட்ஸ் அப்ல மில்க் ஹாய் மெசேஜ் பண்ணு", "WHATSAPP|milk|hi");
+        check("வாட்ஸ் அப் ஓபன் பண்ணி மில்க் ஹாய்னு போடு", "WHATSAPP|milk|hi");
+        check("whatsapp milk hi message pannu", "WHATSAPP|milk|hi");
+        check("சந்தோஷுக்கு கால் பண்ணு", "CALL|santhosh|");
+        check("call santhosh", "CALL|santhosh|");
+        check("சந்தானம் அண்ணாவுக்கு கால் பண்ணு", "CALL|santhanam anna|");
+        check("இன்ஸ்டாகிராம் ஓபன் பண்ணு", "OPEN_APP|instagram|");
+        check("open whatsapp", "OPEN_APP|whatsapp|");
+        check("கேமரா திற", "OPEN_APP|camera|");
+        check("ரோடு மார்க்கிங் ஓபன் பண்ணு", "OPEN_APP|road marking|");
+        check("டார்ச் ஆன் பண்ணு", "TORCH_ON||");
+        check("டார்ச் ஆஃப் பண்ணு", "TORCH_OFF||");
+        check("சத்தம் அதிகம் பண்ணு", "VOLUME_FULL||");
+        check("volume down", "VOLUME_DOWN||");
+        check("மணி என்ன", "TIME||");
+        check("பேட்டரி எவ்வளவு", "BATTERY||");
+        check("வானிலை எப்படி", "WEATHER||");
+        check("50 மீட்டர் பேக் எவ்வளவு", "BAG|50|");
+        check("calculate 25 plus 30", "CALC|25 + 30|");
+        check("6 மணிக்கு அலாரம் வை", "ALARM|6|0");
+        check("மாலை 7 மணிக்கு அலாரம்", "ALARM|19|0");
+        check("யூடியூப்ல பாட்டு போடு", "YOUTUBE|பாட்டு|");
+        check("tap Send", "TAP|Send|");
+        check("scroll down", "SCROLL_DOWN||");
+        check("கீழே ஸ்க்ரோல் பண்ணு", "SCROLL_DOWN||");
+        check("go back", "BACK||");
+        check("read screen", "READ_SCREEN||");
+        check("type hello jack", "TYPE_TEXT|hello jack|");
+        check("நிறுத்து", "STOP||");
+        check("stop", "STOP||");
+        check("வணக்கம்", "GREET||");
+        check("help", "HELP||");
+        check("note நாளை வேலை இருக்கு", "NOTE|நாளை வேலை இருக்கு|");
+        check("Flipkart-la poi 10000-ku keezha oru mobile venum", "GOAL|Flipkart-la poi 10000-ku keezha oru mobile venum|");
+        check("agent amazon la shoes venum", "GOAL|amazon la shoes venum|");
+        // dangerous label checks
+        if (Parser.isDangerousLabel("Send") && Parser.isDangerousLabel("Pay now")
+            && !Parser.isDangerousLabel("Search") && !Parser.isDangerousLabel("Photos")) pass++;
+        else { fail++; System.out.println("FAIL dangerous labels"); }
+        System.out.println("PASS " + pass + " FAIL " + fail);
+        if (fail > 0) System.exit(1);
+    }
+}
