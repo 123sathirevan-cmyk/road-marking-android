@@ -160,7 +160,7 @@ public class MainActivity extends Activity implements Executor.Callback, Agent.U
         keyBox = input("Paste Gemini API key", true);
         if (!Agent.apiKey(this).isEmpty()) keyBox.setHint("Key saved ✓ (paste new key to change)");
         keyCard.addView(keyBox);
-        modelBox = input("Model (default: gemini-2.5-flash)", false);
+        modelBox = input("Model (default: gemini-3.5-flash-lite, auto-change ஆகும்)", false);
         String savedModel = getSharedPreferences("milk", MODE_PRIVATE).getString("gemini_model", "");
         if (!savedModel.isEmpty()) modelBox.setText(savedModel);
         keyCard.addView(modelBox);
@@ -274,16 +274,42 @@ public class MainActivity extends Activity implements Executor.Callback, Agent.U
         agent.start(goal.trim());
     }
 
+    boolean pendingBubble = false;
+
     void bubbleOn() {
-        if (!Settings.canDrawOverlays(this)) {
-            reply("Jack, \"display over other apps\" Allow பண்ணுங்க");
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:" + getPackageName())));
+        if (BubbleLogic.decide(Settings.canDrawOverlays(this))
+                == BubbleLogic.OPEN_OVERLAY_SETTINGS) {
+            pendingBubble = true;
+            reply("Jack, Settings திறக்கிறேன் — Milk Assistant-க்கு \"Allow display over other apps\" ON பண்ணிட்டு back வாங்க, Bubble தானா ON ஆகும்.");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+            }
             return;
         }
-        Intent i = new Intent(this, BubbleService.class);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-        reply("Bubble ON Jack. Home screen-ல் orb தெரியும், tap பண்ணி பேசுங்க.");
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4);
+        }
+        try {
+            Intent i = new Intent(this, BubbleService.class);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            reply("Bubble ON Jack. Home screen-ல் வலது பக்கம் orb தெரியும், tap பண்ணி பேசுங்க. Long-press பண்ணா OFF.");
+        } catch (Exception e) {
+            reply("Jack, Bubble start ஆகல: " + e.getMessage());
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (pendingBubble) {
+            pendingBubble = false;
+            if (Settings.canDrawOverlays(this)) bubbleOn();
+            else reply("Jack, இன்னும் Allow கொடுக்கல. Bubble ON மறுபடி அழுத்தி Allow கொடுங்க.");
+        }
     }
 
     // Executor.Callback + Agent.Ui

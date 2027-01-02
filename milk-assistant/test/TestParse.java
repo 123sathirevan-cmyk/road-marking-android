@@ -1,5 +1,7 @@
 import com.thiruvallur.milkassistant.Parser;
 import com.thiruvallur.milkassistant.LoginGuard;
+import com.thiruvallur.milkassistant.ModelFallback;
+import com.thiruvallur.milkassistant.BubbleLogic;
 import java.util.*;
 public class TestParse {
     static int pass = 0, fail = 0;
@@ -82,6 +84,38 @@ public class TestParse {
                 .equals("flipkart")
             && LoginGuard.targetAppFromGoal("Flipkart-la poi mobile venum").equals("flipkart")) pass++;
         else { fail++; System.out.println("FAIL cleanGoal/targetApp"); }
+        // ---- ModelFallback v1.2 ----
+        // default/empty: fallback list in order, 3.5-flash-lite first
+        if (ModelFallback.candidates("").equals(Arrays.asList(
+                "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash",
+                "gemini-2.0-flash", "gemini-flash-latest"))
+            && ModelFallback.DEFAULT_MODEL.equals("gemini-3.5-flash-lite")) pass++;
+        else { fail++; System.out.println("FAIL fallback order"); }
+        // Jack's old default 404s: it is tried first, then fallbacks, no dupes
+        List<String> old = ModelFallback.candidates("gemini-2.5-flash");
+        if (old.get(0).equals("gemini-2.5-flash") && old.size() == 5
+            && old.get(1).equals("gemini-3.5-flash-lite")
+            && new HashSet<>(old).size() == 5) pass++;
+        else { fail++; System.out.println("FAIL configured first dedupe: " + old); }
+        // custom model first, then all fallbacks
+        List<String> custom = ModelFallback.candidates("my-model");
+        if (custom.get(0).equals("my-model") && custom.size() == 6) pass++;
+        else { fail++; System.out.println("FAIL custom first"); }
+        // only 404 falls back; auth/quota/bad-request do not
+        if (ModelFallback.shouldFallback(404)
+            && !ModelFallback.shouldFallback(400) && !ModelFallback.shouldFallback(401)
+            && !ModelFallback.shouldFallback(403) && !ModelFallback.shouldFallback(429)
+            && !ModelFallback.shouldFallback(500) && !ModelFallback.shouldFallback(200)) pass++;
+        else { fail++; System.out.println("FAIL shouldFallback codes"); }
+        // ---- BubbleLogic v1.2 ----
+        if (BubbleLogic.decide(false) == BubbleLogic.OPEN_OVERLAY_SETTINGS
+            && BubbleLogic.decide(true) == BubbleLogic.START_SERVICE) pass++;
+        else { fail++; System.out.println("FAIL bubble decide"); }
+        if (BubbleLogic.clamp(-50, 1080, 250) == 0
+            && BubbleLogic.clamp(2000, 1080, 250) == 830
+            && BubbleLogic.clamp(400, 1080, 250) == 400
+            && BubbleLogic.clamp(100, 200, 250) == 0) pass++;
+        else { fail++; System.out.println("FAIL bubble clamp"); }
         System.out.println("PASS " + pass + " FAIL " + fail);
         if (fail > 0) System.exit(1);
     }

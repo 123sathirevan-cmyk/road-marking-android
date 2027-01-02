@@ -38,7 +38,7 @@ public class Agent {
     }
     public static String model(Context c) {
         String m = c.getSharedPreferences("milk", Context.MODE_PRIVATE).getString("gemini_model", "");
-        return m.isEmpty() ? "gemini-2.5-flash" : m;
+        return m.isEmpty() ? ModelFallback.DEFAULT_MODEL : m;
     }
 
     public void start(String goalText) {
@@ -173,10 +173,11 @@ public class Agent {
     }
     String friendlyError(Exception e) {
         String m = String.valueOf(e.getMessage());
-        if (m.contains("400")) return "key தப்பா இருக்கலாம் (400).";
-        if (m.contains("403")) return "key allow ஆகல (403).";
+        if (m.contains("400")) return "key தப்பா இருக்கலாம் (400). Key சரியா paste பண்ணீங்களான்னு பாருங்க.";
+        if (m.contains("401")) return "key சரியில்ல (401). புது key எடுத்து paste பண்ணுங்க.";
+        if (m.contains("403")) return "key allow ஆகல (403). AI Studio-ல் key enable ஆயிருக்கான்னு பாருங்க.";
         if (m.contains("429")) return "free limit முடிஞ்சிடுச்சு, கொஞ்ச நேரம் கழிச்சு try பண்ணுங்க (429).";
-        if (m.contains("404")) return "model பேர் தப்பு (404). Settings-ல் model check பண்ணுங்க.";
+        if (m.contains("404")) return "எந்த model-ம் இந்த key-க்கு கிடைக்கல (404).";
         return m;
     }
 
@@ -213,10 +214,39 @@ public class Agent {
         return s.length() > n ? s.substring(0, n) : s;
     }
 
+    static class GeminiException extends Exception {
+        final int code;
+        GeminiException(int code, String msg) { super(msg); this.code = code; }
+    }
+
     JSONObject callGemini(String prompt) throws Exception {
+        String configured = model(act);
+        List<String> models = ModelFallback.candidates(configured);
+        Exception last = null;
+        for (String m : models) {
+            try {
+                JSONObject r = callModel(prompt, m);
+                if (!m.equals(configured)) {
+                    // Fallback worked: remember it so next runs go straight there.
+                    act.getSharedPreferences("milk", Context.MODE_PRIVATE).edit()
+                        .putString("gemini_model", m).apply();
+                    final String msg = "Jack, " + m + " model connect ஆயிடுச்சு, தொடர்றேன்.";
+                    post(new Runnable() { public void run() { ui.progress(msg); } });
+                }
+                return r;
+            } catch (GeminiException e) {
+                last = e;
+                if (!ModelFallback.shouldFallback(e.code)) throw e;
+                // 404: this model is not available for Jack's key; try next.
+            }
+        }
+        throw last != null ? last : new Exception("Gemini connect ஆகல");
+    }
+
+    JSONObject callModel(String prompt, String modelName) throws Exception {
         String key = apiKey(act);
         String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-            + URLEncoder.encode(model(act), "UTF-8") + ":generateContent";
+            + URLEncoder.encode(modelName, "UTF-8") + ":generateContent";
         JSONObject part = new JSONObject(); part.put("text", prompt);
         JSONObject content = new JSONObject(); content.put("parts", new JSONArray().put(part));
         JSONObject gen = new JSONObject();
@@ -236,7 +266,7 @@ public class Agent {
         int code = c.getResponseCode();
         InputStream in = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
         String resp = readAll(in);
-        if (code < 200 || code >= 300) throw new Exception("HTTP " + code + " " + trunc(resp, 200));
+        if (code < 200 || code >= 300) throw new GeminiException(code, "HTTP " + code + " " + trunc(resp, 200));
         JSONObject root = new JSONObject(resp);
         String text = root.getJSONArray("candidates").getJSONObject(0)
             .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text");
