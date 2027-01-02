@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ta"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>5 Lakh Save</title>
+<title>Savings 5 Lakh</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:linear-gradient(160deg,#0b1226,#12244d 55%,#0e3b2e);color:#eef3ff;min-height:100vh;padding:18px 16px 40px}
@@ -61,7 +61,7 @@ button.ghost{background:rgba(255,215,94,.12);border:1px solid rgba(255,215,94,.4
 <div id="splash" onclick="hideSplash()">
   <div class="coin">₹</div>
   <div class="pig">🐷</div>
-  <h1>5 Lakh Save</h1>
+  <h1>Savings 5 Lakh</h1>
   <div class="welcome">Vanakkam Jack 🙏<br>Konjam konjama serppom,<br>5 lakh varum</div>
   <div class="target">🎯 Target ₹5,00,000</div>
   <div class="tap">Tap panna ulla poogalaam</div>
@@ -72,12 +72,12 @@ setTimeout(hideSplash,2200);
 </script>
 
 <div id="pinLock" style="display:none;position:fixed;inset:0;z-index:200;background:#071a12;padding:40px 24px;text-align:center">
-  <div style="font-size:54px">🔒</div><h1>5 Lakh Save</h1>
+  <div style="font-size:54px">🔒</div><h1>Savings 5 Lakh</h1>
   <div class="note">PIN podunga Jack</div>
   <input type="password" id="pinInput" inputmode="numeric" placeholder="PIN" style="text-align:center;font-size:22px">
   <button onclick="unlockPin()">Open</button>
 </div>
-<h1>💰 5 Lakh Save</h1>
+<h1>💰 Savings 5 Lakh</h1>
 <div class="sub">₹5,00,000 semippu — eppo mudiyumo, konjam konjama serppom. No pressure 😊</div>
 
 <div class="card">
@@ -131,7 +131,7 @@ setTimeout(hideSplash,2200);
   <div id="bankChips" style="margin-top:8px"></div>
   <div class="note" style="margin-top:8px">Pudhu bank notification vandha, andha bank-um indha list-la automatic-a vandhudum.</div>
   <button onclick="openSliceSettings()">🔔 Notification access ON panna Settings open pannu</button>
-  <div class="note" style="margin-top:8px">Settings-la <b>5 Lakh Save</b> select panni <b>Allow</b> kudunga, appuram indha app-ku vaanga.</div>
+  <div class="note" style="margin-top:8px">Settings-la <b>Savings 5 Lakh</b> select panni <b>Allow</b> kudunga, appuram indha app-ku vaanga.</div>
   <button class="ghost" id="slicePauseBtn" onclick="toggleSlicePause()">⏸️ Auto update pause pannu</button>
   <input type="number" id="sliceBal" inputmode="numeric" placeholder="Bank balance ippo evlo ₹ (manual set)">
   <button class="ghost" onclick="setSliceBalance()">Bank balance set pannu (manual)</button>
@@ -331,7 +331,7 @@ function renderBankUI(){
 function sliceState(){try{return JSON.parse(Android.getSliceState())}catch(e){return null}}
 function openSliceSettings(){
   if(window.Android&&Android.openNotificationSettings){Android.openNotificationSettings()}
-  else alert('Phone Settings > Notifications > Notification access > 5 Lakh Save > Allow');
+  else alert('Phone Settings > Notifications > Notification access > Savings 5 Lakh > Allow');
 }
 var slicePaused=false;
 function toggleSlicePause(){

@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
-        android:label="5 Lakh Save"
+        android:label="Savings 5 Lakh"
         android:icon="@drawable/ic_launcher"
         android:allowBackup="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -18,7 +18,7 @@
         </activity>
         <service
             android:name=".SliceNotificationListener"
-            android:label="5 Lakh Save — Bank auto update"
+            android:label="Savings 5 Lakh — Bank auto update"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>

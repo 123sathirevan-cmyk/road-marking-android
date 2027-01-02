@@ -59,13 +59,13 @@ rep('<button class="ghost" onclick="exp()">',
     '<button class="ghost" onclick="setPin()">🔒 PIN lock set / change / remove</button>\n  <button class="ghost" onclick="exp()">')
 lock = '''
 <div id="pinLock" style="display:none;position:fixed;inset:0;z-index:200;background:#071a12;padding:40px 24px;text-align:center">
-  <div style="font-size:54px">🔒</div><h1>5 Lakh Save</h1>
+  <div style="font-size:54px">🔒</div><h1>Savings 5 Lakh</h1>
   <div class="note">PIN podunga Jack</div>
   <input type="password" id="pinInput" inputmode="numeric" placeholder="PIN" style="text-align:center;font-size:22px">
   <button onclick="unlockPin()">Open</button>
 </div>
 '''
-rep('<h1>💰 5 Lakh Save</h1>', lock + '<h1>💰 5 Lakh Save</h1>')
+rep('<h1>💰 Savings 5 Lakh</h1>', lock + '<h1>💰 Savings 5 Lakh</h1>')
 
 rep("return JSON.parse(localStorage.getItem(KEY))||{entries:[],targetDate:''}",
     "return JSON.parse(localStorage.getItem(KEY))||{entries:[],targetDate:'',primaryBank:'IDBI Bank',emis:[]}")

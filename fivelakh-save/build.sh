@@ -10,7 +10,7 @@ APP=$PROJ/app/src/main
 OUT=$PROJ/build
 rm -rf "$OUT"; mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 $BT/aapt2 compile --dir "$APP/res" -o "$OUT/compiled.zip"
-sed 's|<manifest |<manifest package="com.jack.fivelakh" android:versionCode="11" android:versionName="2.0" |' "$APP/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
+sed 's|<manifest |<manifest package="com.jack.fivelakh" android:versionCode="12" android:versionName="2.1" |' "$APP/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 $BT/aapt2 link -o "$OUT/unsigned.apk" -I "$AJAR" --manifest "$OUT/AndroidManifest.xml" --java "$OUT/gen" -A "$APP/assets" --min-sdk-version 24 --target-sdk-version 34 "$OUT/compiled.zip"
 find "$APP/java" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -encoding UTF-8 -source 8 -target 8 -classpath "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
@@ -35,10 +35,10 @@ if [ ! -f "$PROJ/fivelakh.keystore" ]; then
 fi
 if [ -z "$FIVELAKH_KEYSTORE_PASS" ]; then echo "Set FIVELAKH_KEYSTORE_PASS env var to sign"; exit 1; fi
 mkdir -p "$HOME/workspace/your_files"
-$BT/apksigner sign --ks "$PROJ/fivelakh.keystore" --ks-pass "pass:$FIVELAKH_KEYSTORE_PASS" --key-pass "pass:$FIVELAKH_KEYSTORE_PASS" --out "$HOME/workspace/your_files/FiveLakhSave-v2.apk" "$OUT/aligned.apk"
-$BT/apksigner verify --print-certs "$HOME/workspace/your_files/FiveLakhSave-v2.apk"
-$BT/aapt2 dump badging "$HOME/workspace/your_files/FiveLakhSave-v2.apk" | head -8
-$BT/aapt2 dump permissions "$HOME/workspace/your_files/FiveLakhSave-v2.apk"
-unzip -l "$HOME/workspace/your_files/FiveLakhSave-v2.apk"
-ls -la "$HOME/workspace/your_files/FiveLakhSave-v2.apk"
-sha256sum "$HOME/workspace/your_files/FiveLakhSave-v2.apk"
+$BT/apksigner sign --ks "$PROJ/fivelakh.keystore" --ks-pass "pass:$FIVELAKH_KEYSTORE_PASS" --key-pass "pass:$FIVELAKH_KEYSTORE_PASS" --out "$HOME/workspace/your_files/Savings-5-Lakh-v2.1.apk" "$OUT/aligned.apk"
+$BT/apksigner verify --print-certs "$HOME/workspace/your_files/Savings-5-Lakh-v2.1.apk"
+$BT/aapt2 dump badging "$HOME/workspace/your_files/Savings-5-Lakh-v2.1.apk" | head -8
+$BT/aapt2 dump permissions "$HOME/workspace/your_files/Savings-5-Lakh-v2.1.apk"
+unzip -l "$HOME/workspace/your_files/Savings-5-Lakh-v2.1.apk"
+ls -la "$HOME/workspace/your_files/Savings-5-Lakh-v2.1.apk"
+sha256sum "$HOME/workspace/your_files/Savings-5-Lakh-v2.1.apk"

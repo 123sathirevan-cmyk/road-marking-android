@@ -41,7 +41,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     ? new Notification.Builder(ctx, CHANNEL)
                     : new Notification.Builder(ctx);
             b.setSmallIcon(R.drawable.ic_launcher)
-             .setContentTitle("5 Lakh Save")
+             .setContentTitle("Savings 5 Lakh")
              .setContentText("Innaikku konjam save pannalama Jack? Chinna amount-um semippu dhaan.")
              .setContentIntent(pi)
              .setAutoCancel(true);
