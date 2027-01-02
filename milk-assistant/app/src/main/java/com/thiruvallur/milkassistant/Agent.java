@@ -42,7 +42,7 @@ public class Agent {
     }
 
     public void start(String goalText) {
-        goal = goalText;
+        goal = LoginGuard.cleanGoal(goalText);
         MilkAccessibilityService svc = MilkAccessibilityService.instance;
         if (svc == null) { ui.finished("Jack, Agent mode-க்கு முதல்ல Settings-ல் Milk Assistant Accessibility ON பண்ணுங்க."); return; }
         if (apiKey(act).isEmpty()) {
@@ -56,14 +56,37 @@ public class Agent {
     }
 
     void loop() {
+        final String targetApp = LoginGuard.targetAppFromGoal(goal);
+        boolean openedTarget = false;
+        int ownScreenWaits = 0;
         while (running && step < MAX_STEPS) {
-            step++;
             final MilkAccessibilityService svc = MilkAccessibilityService.instance;
             if (svc == null) { finish("Accessibility OFF ஆயிடுச்சு Jack, நிறுத்திட்டேன்."); return; }
-            if (svc.looksLikeLoginOrOtp()) {
-                finish("Jack, இது login / OTP screen. இங்க நான் நிறுத்திட்டேன் — நீங்களே போடுங்க. முடிச்சதும் மறுபடி goal சொல்லுங்க.");
-                return;
+            String pkgNow = svc.currentPackage();
+            // Never evaluate our own screen: open the goal's app first.
+            if (LoginGuard.OWN_PACKAGE.equals(pkgNow)) {
+                if (!targetApp.isEmpty() && !openedTarget) {
+                    openedTarget = true;
+                    post(new Runnable() { public void run() {
+                        if (!executor.openAppByName(targetApp))
+                            ui.progress(targetApp + " app கிடைக்கல Jack, வேற வழி பாக்குறேன்");
+                    }});
+                    sleep(3000);
+                    continue;
+                }
+                if (ownScreenWaits < 3) { ownScreenWaits++; sleep(1500); continue; }
+                // Still on our screen with no known target: let Gemini pick open_app
+                // with an empty element list (our UI text is never sent).
+            } else {
+                ownScreenWaits = 0;
+                if (svc.looksLikeLoginOrOtp()) {
+                    finish("Jack, இது login / OTP screen. இங்க நான் நிறுத்திட்டேன் — நீங்களே போடுங்க. முடிச்சதும் மறுபடி goal சொல்லுங்க.");
+                    return;
+                }
+                // Login prompt with close/skip: dismiss and keep going.
+                if (svc.dismissLoginPrompt()) { sleep(1500); continue; }
             }
+            step++;
             final List<MilkAccessibilityService.El> els = svc.elementList();
             final String pkg = svc.currentPackage();
             String prompt = buildPrompt(pkg, els);
@@ -179,7 +202,7 @@ public class Agent {
         sb.append("Rules: Work step by step toward the goal (e.g. open the shopping app, tap search, type the query, use sort/filter for budget if present, scroll results, then READ OUT top options with prices in say_tamil and use ask to let Jack choose). ");
         sb.append("If the goal is ambiguous (brand, budget, size), use ask instead of guessing. ");
         sb.append("NEVER tap Buy/Pay/Place order/Checkout/Delete/Uninstall/Send/Call buttons yourself; the app will confirm with Jack, but prefer ask before reaching them. ");
-        sb.append("NEVER type passwords, OTP, PIN, card or UPI details. If a login/OTP screen appears, use ask to hand back to Jack. ");
+        sb.append("NEVER type passwords, OTP, PIN, card or UPI details. A Login button or login prompt is NOT a stop: ignore it, tap close/skip if present, and continue the goal without logging in. Only if an actual password/OTP input blocks the goal, use ask to hand back to Jack. ");
         sb.append("If the needed app is not open, use open_app with its common English name. If results are shown, summarise the best 3 options with prices in say_tamil, then ask which one Jack wants. ");
         sb.append("Use done only when the goal is fully reached or options have been read out and Jack chose.");
         return sb.toString();

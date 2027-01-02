@@ -1,4 +1,6 @@
 import com.thiruvallur.milkassistant.Parser;
+import com.thiruvallur.milkassistant.LoginGuard;
+import java.util.*;
 public class TestParse {
     static int pass = 0, fail = 0;
     static void check(String input, String expect) {
@@ -47,6 +49,39 @@ public class TestParse {
         if (Parser.isDangerousLabel("Send") && Parser.isDangerousLabel("Pay now")
             && !Parser.isDangerousLabel("Search") && !Parser.isDangerousLabel("Photos")) pass++;
         else { fail++; System.out.println("FAIL dangerous labels"); }
+        // ---- LoginGuard v1.1 false-positive fix ----
+        // own-package safety text containing Password/OTP must never stop
+        List<LoginGuard.Field> own = Arrays.asList(
+            new LoginGuard.Field(false, false, 0, "Safety: Password / OTP screen vandha niruthiduven"),
+            new LoginGuard.Field(true, false, 0x81, "Paste Gemini API key"));
+        if (!LoginGuard.shouldStop(LoginGuard.OWN_PACKAGE, own)) pass++;
+        else { fail++; System.out.println("FAIL own-package ignored"); }
+        // login button / words alone in another app must not stop
+        List<LoginGuard.Field> flip = Arrays.asList(
+            new LoginGuard.Field(false, false, 0, "Login"),
+            new LoginGuard.Field(false, false, 0, "Login for best offers"),
+            new LoginGuard.Field(true, false, 0x01, "Search for products"));
+        if (!LoginGuard.shouldStop("com.flipkart.android", flip)) pass++;
+        else { fail++; System.out.println("FAIL login button text alone"); }
+        // real password field stops (isPassword flag and inputType variation)
+        if (LoginGuard.shouldStop("com.flipkart.android", Arrays.asList(
+                new LoginGuard.Field(true, true, 0, "")))
+            && LoginGuard.shouldStop("com.flipkart.android", Arrays.asList(
+                new LoginGuard.Field(true, false, 0x00000081, "")))) pass++;
+        else { fail++; System.out.println("FAIL password field stops"); }
+        // OTP input field stops; OTP words in plain text do not
+        if (LoginGuard.shouldStop("com.flipkart.android", Arrays.asList(
+                new LoginGuard.Field(true, false, 0x00000002, "Enter OTP")))
+            && !LoginGuard.shouldStop("com.flipkart.android", Arrays.asList(
+                new LoginGuard.Field(false, false, 0, "Enter OTP to login")))) pass++;
+        else { fail++; System.out.println("FAIL otp input stops / text does not"); }
+        // goal cleaning + target app
+        if (LoginGuard.cleanGoal("`Open Flipkart and search mobile phones under 25000`")
+                .equals("Open Flipkart and search mobile phones under 25000")
+            && LoginGuard.targetAppFromGoal("Open Flipkart and search mobile phones under 25000")
+                .equals("flipkart")
+            && LoginGuard.targetAppFromGoal("Flipkart-la poi mobile venum").equals("flipkart")) pass++;
+        else { fail++; System.out.println("FAIL cleanGoal/targetApp"); }
         System.out.println("PASS " + pass + " FAIL " + fail);
         if (fail > 0) System.exit(1);
     }

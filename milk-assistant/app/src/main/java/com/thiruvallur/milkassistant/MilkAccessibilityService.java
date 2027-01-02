@@ -27,16 +27,23 @@ public class MilkAccessibilityService extends AccessibilityService {
         Outcome(Result r, String d) { result = r; detail = d; }
     }
 
-    static boolean isPasswordNode(AccessibilityNodeInfo n) {
-        if (n == null) return false;
-        if (n.isPassword()) return true;
+    static LoginGuard.Field fieldOf(AccessibilityNodeInfo n) {
         CharSequence hint = null;
         try { hint = n.getHintText(); } catch (Exception ignored) {}
-        String all = ((n.getText() == null ? "" : n.getText()) + " " +
+        String label = (n.getText() == null ? "" : n.getText()) + " " +
             (n.getContentDescription() == null ? "" : n.getContentDescription()) + " " +
-            (hint == null ? "" : hint)).toLowerCase();
-        return all.contains("password") || all.contains("otp") || all.contains("pin code")
-            || all.contains("one time") || all.contains("பாஸ்வேர்ட்");
+            (hint == null ? "" : hint);
+        int inputType = 0;
+        try { inputType = n.getInputType(); } catch (Exception ignored) {}
+        return new LoginGuard.Field(n.isEditable(), n.isPassword(), inputType, label);
+    }
+    /** Only a real editable password/OTP/PIN field counts — plain text
+        containing those words (e.g. our own safety note) never does. */
+    static boolean isPasswordNode(AccessibilityNodeInfo n) {
+        return n != null && LoginGuard.isSensitiveField(fieldOf(n));
+    }
+    public boolean isOwnWindow() {
+        return LoginGuard.OWN_PACKAGE.equals(currentPackage());
     }
 
     void collect(AccessibilityNodeInfo n, List<AccessibilityNodeInfo> out, int depth) {
@@ -133,6 +140,7 @@ public class MilkAccessibilityService extends AccessibilityService {
     }
     public java.util.List<El> elementList() {
         java.util.List<El> out = new java.util.ArrayList<>();
+        if (isOwnWindow()) return out; // never read/report our own screen to the agent
         int id = 0;
         for (AccessibilityNodeInfo n : allNodes()) {
             String t = n.getText()==null?"":n.getText().toString().trim();
@@ -155,13 +163,27 @@ public class MilkAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo r = getRootInActiveWindow();
         return (r==null||r.getPackageName()==null)?"":r.getPackageName().toString();
     }
+    /** Real evidence only: editable password/OTP field in another app.
+        A "Login" button or the words login/OTP/password in text do not stop us. */
     public boolean looksLikeLoginOrOtp() {
-        for (El e : elementList()) {
-            if (e.password) return true;
-            String all = (e.text+" "+e.desc).toLowerCase();
-            if (all.contains("enter otp")||all.contains("one time password")||all.contains("verify otp")
-                ||all.contains("enter password")||all.contains("upi pin")||all.contains("enter pin"))
-                return true;
+        java.util.List<LoginGuard.Field> fields = new java.util.ArrayList<>();
+        for (AccessibilityNodeInfo n : allNodes()) fields.add(fieldOf(n));
+        return LoginGuard.shouldStop(currentPackage(), fields);
+    }
+    /** Dismiss a login prompt (close/skip/not now) so the goal can continue. */
+    public boolean dismissLoginPrompt() {
+        if (stopped || isOwnWindow() || looksLikeLoginOrOtp()) return false;
+        String[] dismiss = {"close", "skip", "not now", "later", "✕", "×", "dismiss"};
+        for (AccessibilityNodeInfo n : allNodes()) {
+            String lab = labelOf(n).trim().toLowerCase();
+            for (String d : dismiss) {
+                if (lab.equals(d)) {
+                    AccessibilityNodeInfo target = n;
+                    while (target != null && !target.isClickable()) target = target.getParent();
+                    if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                        return true;
+                }
+            }
         }
         return false;
     }
