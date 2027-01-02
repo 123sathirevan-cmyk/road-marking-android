@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="ta"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>5 Lakh Save</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:linear-gradient(160deg,#0b1226,#12244d 55%,#0e3b2e);color:#eef3ff;min-height:100vh;padding:18px 16px 40px}
+h1{font-size:26px;margin:6px 0 2px}.sub{color:#a9bce0;font-size:14px;margin-bottom:16px}
+.card{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:18px;margin-bottom:14px;backdrop-filter:blur(6px)}
+.big{font-size:38px;font-weight:800;color:#ffd75e;line-height:1.1}
+.lbl{color:#a9bce0;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.bar{height:16px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden;margin:14px 0 8px}
+.fill{height:100%;background:linear-gradient(90deg,#22c55e,#ffd75e);border-radius:99px;transition:width .5s}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.num{font-size:22px;font-weight:700;margin-top:2px}
+input,button,select{font:inherit;border-radius:14px;border:1px solid rgba(255,255,255,.2);padding:13px;width:100%;margin-top:8px;background:rgba(0,0,0,.25);color:#fff}
+input::placeholder{color:#8fa5cc}
+button{background:linear-gradient(90deg,#16a34a,#22c55e);border:none;font-weight:800;font-size:17px;cursor:pointer}
+button.ghost{background:rgba(255,255,255,.1);font-size:15px}
+button:active{opacity:.85}
+.row{display:flex;justify-content:space-between;align-items:center;padding:12px 2px;border-bottom:1px solid rgba(255,255,255,.1)}
+.row:last-child{border-bottom:none}
+.amt{font-weight:800;color:#7ef0a8;font-size:17px}
+.meta{color:#a9bce0;font-size:13px}
+.del{background:rgba(239,68,68,.18);color:#fca5a5;width:auto;padding:7px 12px;margin:0 0 0 10px;font-size:14px}
+h2{font-size:18px;margin:4px 0 6px}
+.note{color:#a9bce0;font-size:13px;line-height:1.5}
+.celebrate{text-align:center;font-size:19px;font-weight:800;color:#ffd75e}
+#splash{position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:32px 28px;background:radial-gradient(120% 90% at 50% 0%,#14532d 0%,#0e3b2e 45%,#071a12 100%);transition:opacity .6s ease;cursor:pointer}
+#splash.hide{opacity:0;pointer-events:none}
+#splash .coin{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b0,#ffd75e 45%,#d4a017 78%,#9a7208);display:flex;align-items:center;justify-content:center;font-size:78px;font-weight:900;color:#7a5a00;box-shadow:0 18px 45px rgba(0,0,0,.55),inset 0 0 0 8px rgba(255,255,255,.35),inset 0 0 0 14px rgba(122,90,0,.35);animation:coinIn .8s cubic-bezier(.2,1.4,.4,1) both,coinFloat 2.4s ease-in-out .8s infinite}
+@keyframes coinIn{from{transform:scale(.4) rotateY(180deg);opacity:0}to{transform:scale(1) rotateY(0);opacity:1}}
+@keyframes coinFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+#splash .pig{font-size:44px;margin-top:-26px;filter:drop-shadow(0 8px 14px rgba(0,0,0,.5));animation:fadeUp .7s .25s both}
+#splash h1{font-size:42px;margin:22px 0 6px;color:#ffd75e;letter-spacing:.01em;animation:fadeUp .7s .35s both}
+#splash .welcome{font-size:19px;line-height:1.55;color:#eafff2;max-width:320px;animation:fadeUp .7s .5s both}
+#splash .target{margin-top:20px;padding:10px 22px;border:1px solid rgba(255,215,94,.55);border-radius:99px;color:#ffd75e;font-weight:800;font-size:17px;background:rgba(255,215,94,.1);animation:fadeUp .7s .65s both}
+#splash .tap{position:absolute;bottom:34px;color:#9fd8b4;font-size:13px;animation:fadeUp .7s .8s both}
+@keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+/* Premium polish v1.4 */
+body{background:radial-gradient(130% 70% at 50% -10%,#1d4d33 0%,#0e3b2e 34%,#0a1428 72%,#060b18 100%);background-attachment:fixed}
+body>h1{font-size:30px;background:linear-gradient(92deg,#fff3b0,#ffd75e 55%,#d4a017);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.sub{color:#b7c9e8}
+.card{background:linear-gradient(155deg,rgba(255,255,255,.13),rgba(255,255,255,.05) 55%,rgba(255,215,94,.06));border:1px solid rgba(255,215,94,.28);border-radius:24px;box-shadow:0 16px 36px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.22);backdrop-filter:blur(10px);animation:fadeUp .55s both}
+.card:nth-of-type(2){animation-delay:.05s}.card:nth-of-type(3){animation-delay:.1s}.card:nth-of-type(4){animation-delay:.15s}.card:nth-of-type(5){animation-delay:.2s}
+.big{font-size:44px;background:linear-gradient(92deg,#fff3b0,#ffd75e 60%,#e0aa12);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 14px rgba(255,215,94,.28))}
+.lbl{color:#c9d8f2;font-weight:700}
+.bar{height:18px;background:rgba(0,0,0,.38);border:1px solid rgba(255,215,94,.3);box-shadow:inset 0 2px 6px rgba(0,0,0,.5)}
+.fill{background:linear-gradient(90deg,#16a34a,#4ade80 45%,#ffd75e);box-shadow:0 0 16px rgba(255,215,94,.55)}
+.num{color:#fff}
+h2{color:#ffd75e}
+input,select{background:rgba(3,10,22,.55);border:1px solid rgba(255,215,94,.32);border-radius:16px;outline:none;transition:border-color .2s,box-shadow .2s}
+input:focus,select:focus{border-color:#ffd75e;box-shadow:0 0 0 3px rgba(255,215,94,.22)}
+button{background:linear-gradient(92deg,#15803d,#22c55e 55%,#65d68a);border-radius:16px;box-shadow:0 10px 24px rgba(34,197,94,.35),inset 0 1px 0 rgba(255,255,255,.35);transition:transform .12s,opacity .12s}
+button:active{transform:scale(.98)}
+button.ghost{background:rgba(255,215,94,.12);border:1px solid rgba(255,215,94,.4);color:#ffe9a3;box-shadow:none}
+.row{border-bottom:1px solid rgba(255,215,94,.14)}
+.amt{color:#8ff5b2}
+.note{color:#b7c9e8}
+</style></head><body>
+<div id="splash" onclick="hideSplash()">
+  <div class="coin">₹</div>
+  <div class="pig">🐷</div>
+  <h1>5 Lakh Save</h1>
+  <div class="welcome">Vanakkam Jack 🙏<br>Konjam konjama serppom,<br>5 lakh varum</div>
+  <div class="target">🎯 Target ₹5,00,000</div>
+  <div class="tap">Tap panna ulla poogalaam</div>
+</div>
+<script>
+function hideSplash(){var s=document.getElementById('splash');if(s&&!s.classList.contains('hide')){s.classList.add('hide');setTimeout(function(){s.remove()},700)}}
+setTimeout(hideSplash,2200);
+</script>
+
+<div id="pinLock" style="display:none;position:fixed;inset:0;z-index:200;background:#071a12;padding:40px 24px;text-align:center">
+  <div style="font-size:54px">🔒</div><h1>5 Lakh Save</h1>
+  <div class="note">PIN podunga Jack</div>
+  <input type="password" id="pinInput" inputmode="numeric" placeholder="PIN" style="text-align:center;font-size:22px">
+  <button onclick="unlockPin()">Open</button>
+</div>
+<h1>💰 5 Lakh Save</h1>
+<div class="sub">₹5,00,000 semippu — eppo mudiyumo, konjam konjama serppom. No pressure 😊</div>
+
+<div class="card">
+  <div class="lbl">Ippo varaikkum serthadhu / Saved so far</div>
+  <div class="big" id="saved">₹0</div>
+  <div class="bar"><div class="fill" id="fill" style="width:0%"></div></div>
+  <div class="meta" id="pct">0% mudinjiduchu</div><div class="meta" id="mainBankDash" style="color:#ffd75e;font-weight:700;margin-top:6px">⭐ Main Account: IDBI Bank</div>
+  <div class="celebrate" id="done" style="display:none">🎉 5 Lakh mudinjiduchu! Super Jack!</div>
+</div>
+
+<div class="grid">
+  <div class="card"><div class="lbl">Target</div><div class="num">₹5,00,000</div></div>
+  <div class="card"><div class="lbl">Innum venum / Remaining</div><div class="num" id="remain">₹5,00,000</div></div>
+  <div class="card"><div class="lbl">Maasa average / Monthly avg</div><div class="num" id="avg">—</div></div>
+  <div class="card"><div class="lbl">Indha vegathula / At this pace</div><div class="num" id="pace">—</div></div>
+</div>
+
+<div class="card">
+  <h2>➕ Semippu serkka / Add savings</h2>
+  <div class="note">Chinna amount-um semippu dhaan Jack 😊 Oru tap-la serunga:</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <button class="ghost" style="flex:1;margin:0" onclick="quick(50)">₹50</button>
+    <button class="ghost" style="flex:1;margin:0" onclick="quick(100)">₹100</button>
+    <button class="ghost" style="flex:1;margin:0" onclick="quick(200)">₹200</button>
+    <button class="ghost" style="flex:1;margin:0" onclick="quick(500)">₹500</button>
+    <button class="ghost" style="flex:1;margin:0" onclick="quick(1000)">₹1000</button>
+  </div>
+  <input type="number" id="amt" inputmode="numeric" placeholder="Vera amount ₹ (eg. 300)">
+  <input type="date" id="date">
+  <input type="text" id="note" placeholder="Note (optional) — eg. salary, work">
+  <button onclick="add()">Serkka / Add</button>
+</div>
+
+
+<div class="card" id="sliceCard">
+  <h2>🏦 Bank Link / Auto Update</h2>
+  <div class="note">RBI-kulla irukkura <b>ella bank-um</b> work aagum — Slice, SBI, HDFC, chinna bank, co-operative bank, endha bank notification/SMS vandhaalum.
+  Bank login/password thevai illa — phone notification-a mattum padikkum, bank transaction notification mattum dhaan,
+  offer/OTP/vera app content save aagaadhu, edhuvum phone-a vittu veliya poogaadhu.</div>
+  <div class="meta" id="sliceStatus" style="margin-top:10px">Status paakkuren…</div>
+  <div class="meta" id="sliceLast"></div>
+  <div class="note" style="margin-top:14px;padding:14px;border:2px solid #ffd75e;border-radius:14px;background:rgba(255,215,94,.10)"><b style="font-size:18px;color:#ffd75e">⭐ Main Account — onnu mattum choose pannunga</b><br><br>
+  <b>1.</b> Keela tick/ON panna ella bank history-um kaattum (eg. 4 bank ON = 4 bank history).<br>
+  <b>2.</b> Aana savings total <b>Main Account bank-la</b> cash vandha/ponna mattum dhaan plus/minus aagum.<br>
+  <b>3.</b> Matha bank ellam history normal-a paakka mattum — total maaradhu.</div>
+  <input id="primaryBank" list="bankList" placeholder="Main Account bank name (eg. IDBI Bank)" onchange="setPrimaryBank()" style="border:2px solid #ffd75e;font-size:18px;font-weight:700">
+  <datalist id="bankList"></datalist>
+  <div class="note">Main Account maathanumna, keela andha bank pakkathula <b>⭐ Main</b> button tap pannunga, illa inga name type pannunga.</div>
+  <div class="note" style="margin-top:14px"><b>⚙️ Ella Bank Settings — venumna ON, vendamna DISABLE</b><br>
+  Ovvoru bank-kum pakkathula irukkura button-a tap pannunga. <b>ON</b> na andha bank notification app-la varum. <b>DISABLE</b> na andha bank notification complete-a ignore aagum, history-layum varadhu.</div>
+  <div id="bankChips" style="margin-top:8px"></div>
+  <div class="note" style="margin-top:8px">Pudhu bank notification vandha, andha bank-um indha list-la automatic-a vandhudum.</div>
+  <button onclick="openSliceSettings()">🔔 Notification access ON panna Settings open pannu</button>
+  <div class="note" style="margin-top:8px">Settings-la <b>5 Lakh Save</b> select panni <b>Allow</b> kudunga, appuram indha app-ku vaanga.</div>
+  <button class="ghost" id="slicePauseBtn" onclick="toggleSlicePause()">⏸️ Auto update pause pannu</button>
+  <input type="number" id="sliceBal" inputmode="numeric" placeholder="Bank balance ippo evlo ₹ (manual set)">
+  <button class="ghost" onclick="setSliceBalance()">Bank balance set pannu (manual)</button>
+</div>
+
+
+<div class="card">
+  <h2>🏦 Bank Balance Now</h2>
+  <div id="balNow"><div class="note">Bank notification vandhadhum inga latest balance theriyum.</div></div>
+  <canvas id="balChart" width="640" height="220" style="width:100%;height:140px;margin-top:10px"></canvas>
+  <div class="note">Chart: kadaisi bank balance entries.</div>
+</div>
+
+<div class="card">
+  <h2>💵 Income / Expense</h2>
+  <div class="note">Salary, road-marking work income, selavu — savings total-la seraadhu, thani kanakku.</div>
+  <div class="grid" style="margin-top:10px">
+    <div><div class="lbl">Indha maasam income</div><div class="num" id="incMonth">₹0</div></div>
+    <div><div class="lbl">Indha maasam expense</div><div class="num" id="expMonth">₹0</div></div>
+  </div>
+  <input type="number" id="cfAmt" inputmode="numeric" placeholder="Amount ₹">
+  <input type="text" id="cfNote" placeholder="Note — eg. salary, site work, diesel">
+  <div style="display:flex;gap:8px">
+    <button style="flex:1" onclick="addCash('income')">➕ Income</button>
+    <button class="ghost" style="flex:1" onclick="addCash('expense')">➖ Expense</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>📅 EMI List</h2>
+  <div class="note">EMI name, amount, due date podunga. Adutha 30 naal EMI total-um, main bank balance-la kuraiyudha-nu kaattum.</div>
+  <div id="emiSummary" style="margin-top:10px"></div>
+  <div id="emiList"></div>
+  <input type="text" id="emiName" placeholder="EMI name — eg. LTFS, Moneyview">
+  <input type="number" id="emiAmt" inputmode="numeric" placeholder="EMI amount ₹">
+  <input type="date" id="emiDate">
+  <button onclick="addEmi()">EMI add pannu</button>
+</div>
+
+<div class="card">
+  <h2>⏰ Daily Saving Reminder</h2>
+  <div class="note">Daily indha time-la phone notification varum. App open panna thevai illa.</div>
+  <input type="time" id="remTime" value="20:00">
+  <button class="ghost" id="remBtn" onclick="toggleReminder()">Reminder ON pannu</button>
+  <div class="meta" id="remStatus"></div>
+</div>
+
+<div class="card">
+  <h2>📋 History — ellaame / Full history</h2>
+  <div class="note">Ella entry-um inga theriyum, limit illa. Bank select panni illa search panni paakkalaam.</div>
+  <div id="histChips" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div>
+  <input type="text" id="histSearch" placeholder="🔍 Search — bank, amount, date, note" oninput="renderHistory()">
+  <div class="meta" id="histCount" style="margin-top:8px"></div>
+  <div id="list"><div class="note">Innum entry illa. Mudhal semippa serunga!</div></div>
+</div>
+
+<div class="card">
+  <h2>⚙️ Settings &amp; Backup</h2>
+  <div class="note">Target date venumna podalaam, illana vidalaam. Deadline pressure kedayaadhu.</div>
+  <input type="date" id="tdate">
+  <div class="meta" id="tinfo"></div>
+  <button class="ghost" onclick="saveT()">Target date save / clear</button>
+  <button class="ghost" onclick="setPin()">🔒 PIN lock set / change / remove</button>
+  <button class="ghost" onclick="exp()">⬇️ Backup export (JSON)</button>
+  <button class="ghost" onclick="document.getElementById('imp').click()">⬆️ Backup import</button>
+  <input type="file" id="imp" accept=".json,application/json" style="display:none" onchange="impF(this)">
+  <div class="note" style="margin-top:10px">Data indha phone-laye safe-a irukku. Backup file-a Drive/WhatsApp-la vechukonga.<br>Version 2.0 · Balance History Fix</div>
+</div>
+
+<script>
+var KEY='fivelakh_v1', GOAL=500000;
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||{entries:[],targetDate:'',primaryBank:'IDBI Bank',emis:[]}}catch(e){return{entries:[],targetDate:'',primaryBank:'IDBI Bank',emis:[]}}}
+function save(d){localStorage.setItem(KEY,JSON.stringify(d))}
+function fmt(n){return '₹'+Math.round(n).toLocaleString('en-IN')}
+function today(){var d=new Date();return d.toISOString().slice(0,10)}
+document.getElementById('date').value=today();
+function render(){
+  var d=load(), es=d.entries.slice().sort(function(a,b){return b.date<a.date?-1:1});
+  var total=es.reduce(function(s,e){return s+(e.noCount?0:(+e.amount||0))},0);
+  var remain=Math.max(0,GOAL-total), pct=Math.min(100,total/GOAL*100);
+  document.getElementById('saved').textContent=fmt(total);
+  document.getElementById('remain').textContent=fmt(remain);
+  document.getElementById('fill').style.width=pct+'%';
+  document.getElementById('pct').textContent=pct.toFixed(1)+'% mudinjiduchu · '+es.length+' entries';
+  document.getElementById('mainBankDash').textContent='⭐ Main Account: '+(d.primaryBank||'IDBI Bank')+' — indha bank mattum total-a maathum';
+  document.getElementById('done').style.display=total>=GOAL?'block':'none';
+  // monthly average: total / months since first entry (min 1)
+  var avg=0, pace='—';
+  if(es.length&&total>0){
+    var first=new Date(es[es.length-1].date), now=new Date();
+    var months=Math.max(1,(now-first)/(1000*60*60*24*30.44));
+    avg=total/months;
+    if(remain>0&&avg>0){var m=remain/avg;
+      pace=m<1?'1 maasathukulla':(m<24?Math.ceil(m)+' maasam':(m/12).toFixed(1)+' varusham');}
+    else pace='Mudinjiduchu 🎉';
+  }
+  document.getElementById('avg').textContent=avg?fmt(avg):'—';
+  document.getElementById('pace').textContent=pace;
+  // optional target date info (no pressure wording)
+  var td=document.getElementById('tdate'); td.value=d.targetDate||'';
+  var ti=document.getElementById('tinfo');
+  if(d.targetDate&&remain>0){
+    var days=Math.ceil((new Date(d.targetDate)-new Date(today()))/86400000);
+    ti.textContent=days>0?('Target date: '+d.targetDate+' · daily '+fmt(remain/days)+' / maasam '+fmt(remain/(days/30.44))+' sertha 5 lakh mudiyum (mudinja alavu)'):'Target date kadandhuduchu — paravailla, pudhu date podalaam illa clear pannalaam.';
+  } else ti.textContent=d.targetDate?'':'Target date illa — unga vegathulaye ponga.';
+  renderHistory();
+  renderExtras();
+}
+var histFilter='All';
+function entryBank(e){if(e.bank)return e.bank;if(e.kind==='cashflow')return e.type==='income'?'Income':'Expense';var m=/Auto \(([^)]+)\)/.exec(e.note||'');if(m)return m[1];if(/balance set \(manual\)/.test(e.note||''))return (e.note||'').split(' balance set')[0];return 'Manual'}
+function entryBalance(e){if(e.balance!=null)return fmtAmt(e.balance);var m=/balance (₹[\d,]+(?:\.\d+)?)/.exec(e.note||'');return m?m[1]:''}
+function entryWhen(e){if(e.ts){var d=new Date(e.ts);return d.toLocaleDateString('en-IN')+' '+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}return e.date||''}
+function setHistFilter(b){histFilter=b;renderHistory()}
+function renderHistory(){
+  var d=load(), es=d.entries.slice().sort(function(a,b){return (b.ts||Date.parse(b.date)||0)-(a.ts||Date.parse(a.date)||0)});
+  var banks=['All'];es.forEach(function(e){var b=entryBank(e);if(!banks.some(function(x){return sameBank(x,b)}))banks.push(b)});
+  if(!banks.some(function(x){return sameBank(x,histFilter)}))histFilter='All';
+  document.getElementById('histChips').innerHTML=banks.map(function(b){
+    var on=sameBank(b,histFilter);
+    return '<button class="ghost" style="flex:0 0 auto;width:auto;margin:0;padding:9px 14px;'+(on?'background:#ffd75e;color:#3a2a00':'')+'" onclick="setHistFilter(\''+b.replace(/'/g,"\\'")+'\')">'+esc(b)+'</button>'}).join('');
+  var q=(document.getElementById('histSearch').value||'').toLowerCase().trim();
+  var shown=es.filter(function(e){
+    if(histFilter!=='All'&&!sameBank(entryBank(e),histFilter))return false;
+    if(!q)return true;
+    return (entryBank(e)+' '+fmtAmt(e.amount)+' '+e.date+' '+(e.note||'')+' '+entryBalance(e)).toLowerCase().indexOf(q)>=0;
+  });
+  document.getElementById('histCount').textContent=shown.length+' / '+es.length+' entries kaattudhu';
+  var L=document.getElementById('list');
+  if(!es.length){L.innerHTML='<div class="note">Innum entry illa. Mudhal semippa serunga!</div>';return}
+  if(!shown.length){L.innerHTML='<div class="note">Indha filter/search-ku entry illa.</div>';return}
+  L.innerHTML=shown.map(function(e){
+    var bal=entryBalance(e), amt=(e.txnAmount!=null?(e.type==='debit'?-e.txnAmount:e.txnAmount):(+e.amount||0));
+    return '<div class="row"><div><div class="amt" style="color:'+(amt<0?'#fca5a5':'#8ff5b2')+'">'+(amt>0?'+':'')+fmtAmt(amt)+'</div>'
+      + '<div class="meta">🏦 '+esc(entryBank(e))+(sameBank(entryBank(e),load().primaryBank||'IDBI Bank')?' <b style="color:#ffd75e">⭐ MAIN</b>':' <span style="opacity:.75">(history mattum)</span>')+(bal?' · Balance '+esc(bal):'')+'</div>'
+      +'<div class="meta">'+esc(entryWhen(e))+(e.note?' · '+esc(e.note):'')+'</div></div>'
+      +'<div style="display:flex;flex-direction:column;gap:6px">'+(e.kind==='bank'?'<button class="del" style="background:rgba(255,215,94,.18);color:#ffd75e" onclick="editBal(\''+e.id+'\')">Edit</button>':'')+'<button class="del" onclick="del(\''+e.id+'\')">Delete</button></div></div>'}).join('');
+}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function quick(a){document.getElementById('amt').value=a;add()}
+function add(){
+  var a=parseFloat(document.getElementById('amt').value);
+  if(!a||a<=0){alert('Amount podunga Jack');return}
+  var d=load();
+  d.entries.push({id:Date.now()+'_'+Math.random().toString(36).slice(2,7),ts:Date.now(),kind:'savings',amount:a,
+    date:document.getElementById('date').value||today(),note:document.getElementById('note').value.trim()});
+  save(d);document.getElementById('amt').value='';document.getElementById('note').value='';render();
+}
+function del(id){if(!confirm('Indha entry delete pannava?'))return;
+  var d=load();d.entries=d.entries.filter(function(e){return e.id!==id});save(d);render()}
+function saveT(){var d=load();d.targetDate=document.getElementById('tdate').value||'';save(d);render();
+  alert(d.targetDate?'Target date save aayiduchu':'Target date clear aayiduchu — no pressure!')}
+function exp(){
+  var txt=JSON.stringify(load(),null,2), name='fivelakh-backup.json';
+  if(window.Android&&Android.saveFile){Android.saveFile(name,txt)}
+  else{var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;a.click()}
+}
+function impF(inp){
+  var f=inp.files[0];if(!f)return;var r=new FileReader();
+  r.onload=function(){try{var d=JSON.parse(r.result);
+    if(!d||!Array.isArray(d.entries))throw 0;
+    if(!confirm(d.entries.length+' entries import pannava? Ippo irukkura data replace aagum.'))return;
+    save({entries:d.entries,targetDate:d.targetDate||'',processedIds:d.processedIds||[],primaryBank:d.primaryBank||'IDBI Bank',disabledBanks:d.disabledBanks||[],emis:d.emis||[]});renderBankUI();render();alert('Import mudinjiduchu ✅');
+  }catch(e){alert('Backup file sari illa')}};
+  r.readAsText(f);inp.value='';
+}
+
+// ---- Bank auto update (notification vazhiya, ella bank-um) ----
+var BANKS=['Slice','IDBI Bank','SBI','HDFC','ICICI','Axis','Kotak','PNB','Canara','Indian Bank','Bank of Baroda','Union Bank','IDFC First','AU Bank','Federal Bank','IndusInd','Yes Bank','Paytm Payments Bank','Airtel Payments Bank'];
+function primaryBank(){var d=load();return d.primaryBank||'IDBI Bank'}
+function setPrimaryBank(b){var d=load();d.primaryBank=(b||document.getElementById('primaryBank').value).trim()||'IDBI Bank';if(d.primaryBank==='All')d.primaryBank='IDBI Bank';d.disabledBanks=(d.disabledBanks||[]).filter(function(x){return !sameBank(x,d.primaryBank)});save(d);renderBankUI();render();
+  alert('⭐ Main Account: '+d.primaryBank+'. Indha bank cash mattum savings total-a maathum. Matha ON bank history mattum kaattum.')}
+function toggleBank(b){var d=load();d.disabledBanks=d.disabledBanks||[];
+  var wasOff=d.disabledBanks.some(function(x){return sameBank(x,b)});
+  d.disabledBanks=d.disabledBanks.filter(function(x){return !sameBank(x,b)});
+  if(!wasOff)d.disabledBanks.push(b);
+  save(d);renderBankUI();}
+function detectedBanks(d){
+  var found={};
+  (d.entries||[]).forEach(function(e){var m=/Auto \(([^)]+)\)/.exec(e.note||'');if(m)found[m[1]]=1});
+  if(d.primaryBank)found[d.primaryBank]=1;
+  return Object.keys(found);
+}
+function renderBankUI(){
+  var d=load(), prim=d.primaryBank||'IDBI Bank', dis=d.disabledBanks||[];
+  var all=BANKS.slice();
+  detectedBanks(d).forEach(function(b){if(all.indexOf(b)<0)all.push(b)});
+  document.getElementById('primaryBank').value=prim;
+  document.getElementById('bankList').innerHTML=all.map(function(b){return '<option value="'+esc(b)+'">'}).join('')
+    ;
+  document.getElementById('bankChips').innerHTML=all.map(function(b){
+    var off=dis.some(function(x){return sameBank(x,b)});
+    return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.12)">'
+      +'<div style="font-size:15px;opacity:'+(off?'.5':'1')+'">'+(off?'🚫 ':'🏦 ')+esc(b)+(sameBank(b,prim)?' <b style="color:#ffd75e">⭐ MAIN</b>':'')+'</div>'
+      +'<div style="display:flex;gap:6px;flex:0 0 auto"><button style="width:82px;margin:0;padding:9px 4px;font-size:13px;background:'+(sameBank(b,prim)?'#ffd75e;color:#3a2a00':'#334155')+'" onclick="setPrimaryBank(\''+b.replace(/'/g,"\\'")+'\')">'+(sameBank(b,prim)?'⭐ Main':'Main aakku')+'</button>'
+      +'<button style="width:104px;margin:0;padding:9px 4px;font-size:14px;background:'+(off?'#5b2333':'#14532d')+'" onclick="toggleBank(\''+b.replace(/'/g,"\\'")+'\')">'+(off?'DISABLED':'✅ ON')+'</button></div></div>'}).join('');
+}
+function sliceState(){try{return JSON.parse(Android.getSliceState())}catch(e){return null}}
+function openSliceSettings(){
+  if(window.Android&&Android.openNotificationSettings){Android.openNotificationSettings()}
+  else alert('Phone Settings > Notifications > Notification access > 5 Lakh Save > Allow');
+}
+var slicePaused=false;
+function toggleSlicePause(){
+  slicePaused=!slicePaused;
+  if(window.Android&&Android.setSlicePaused)Android.setSlicePaused(slicePaused);
+  renderSlice();
+}
+function setSliceBalance(){
+  var b=parseFloat(document.getElementById('sliceBal').value);
+  if(isNaN(b)||b<0){alert('Bank balance amount podunga Jack');return}
+  applySliceBalance(b,primaryBank()+' balance set (manual)','manual');
+  document.getElementById('sliceBal').value='';
+}
+function currentTotal(d){return d.entries.reduce(function(s,e){return s+(e.noCount?0:(+e.amount||0))},0)}
+function fmtAmt(n){var a=Math.abs(+n||0);return ((+n<0)?'-':'')+'₹'+a.toLocaleString('en-IN',{minimumFractionDigits:(a%1?2:0),maximumFractionDigits:2})}
+function normBank(b){b=(b||'').toLowerCase().replace(/[^a-z]/g,'');
+  var alias={axisbank:'axis',idbibank:'idbi',idfcfirstbank:'idfc',statebankofindia:'sbi',statebank:'sbi',punjabnationalbank:'pnb',bankofbaroda:'bob',cityunionbank:'cub',unionbankofindia:'union',indianbank:'indian',canarabank:'canara',kotakmahindrabank:'kotak',hdfcbank:'hdfc',icicibank:'icici',yesbank:'yes',federalbank:'federal',aubank:'au',rblbank:'rbl',bandhanbank:'bandhan',karurvysyabank:'kvb',dcbbank:'dcb',centralbankofindia:'central',bankofindia:'boi',bankofmaharashtra:'maharashtra',ucobank:'uco',karnatakabank:'karnataka',southindianbank:'sib',csbbank:'csb',equitasbank:'equitas',ujjivanbank:'ujjivan',janabank:'jana',esafbank:'esaf',utkarshbank:'utkarsh',suryodaybank:'suryoday',unitybank:'unity',shivalikbank:'shivalik',capitalbank:'capital',fincarebank:'fincare',jiobank:'jio',finobank:'fino',paytmbank:'paytm',airtelbank:'airtel'};
+  if(alias[b])return alias[b];
+  return b.replace(/bank$/,'');}
+function sameBank(a,b){return normBank(a)===normBank(b)&&normBank(a)!==''}
+function prevBalance(d,bank,beforeTs){
+  var best=null;
+  d.entries.forEach(function(e){
+    if(e.balance==null||!sameBank(entryBank(e),bank))return;
+    var ts=e.ts||Date.parse(e.date)||0;
+    if(beforeTs&&ts>beforeTs)return;
+    if(!best||ts>=(best.ts||0))best={balance:+e.balance,ts:ts};
+  });
+  return best?best.balance:null;
+}
+function latestBalance(bank){return prevBalance(load(),bank,0)}
+/* Every bank event becomes a history entry — even if the balance did not
+   change. Savings total moves only by the change vs the SAME bank's previous
+   balance (v1.9 compared against the whole savings total and skipped the
+   entry when the difference was zero, so history went missing/wrong). */
+function addBankEntry(d,ev){
+  var bank=ev.bank||'Bank', prim=d.primaryBank||'IDBI Bank', isPrim=sameBank(bank,prim);
+  var ts=ev.time||Date.now();
+  var prev=prevBalance(d,bank,ts);
+  var signed=ev.amount?(ev.type==='debit'?-ev.amount:ev.amount):0;
+  var balance=(ev.balance!=null)?+ev.balance:(prev!=null&&signed?Math.round((prev+signed)*100)/100:null);
+  var counted=0;
+  if(isPrim){
+    if(balance!=null&&prev!=null)counted=Math.round((balance-prev)*100)/100;
+    else if(balance!=null&&prev==null&&currentTotal(d)===0)counted=balance;
+    else if(balance==null&&signed)counted=signed;
+  }
+  var label='Auto ('+bank+') '+(ev.type==='credit'?'cash vandhuchu':ev.type==='debit'?'cash pochhu':'balance');
+  if(ev.source==='manual')label=bank+' balance set (manual)';
+  if(ev.amount)label+=' '+fmtAmt(ev.amount);
+  var entry={id:ev.id||('m_'+ts+'_'+Math.random().toString(36).slice(2,7)),ts:ts,
+    kind:'bank',bank:bank,type:ev.type||'balance',source:ev.source||'notification',
+    txnAmount:ev.amount||null,balance:balance,amount:counted,noCount:!isPrim||counted===0,
+    date:new Date(ts).toISOString().slice(0,10),
+    note:label+(balance!=null?' · balance '+fmtAmt(balance):'')+(isPrim?'':' · total follow pannaadhu')};
+  if(isPrim&&counted!==0)entry.noCount=false;
+  d.entries.push(entry);
+  return entry;
+}
+function applySliceBalance(balance,note,type){
+  var d=load();
+  addBankEntry(d,{bank:d.primaryBank||'IDBI Bank',balance:balance,type:'balance',source:'manual',time:Date.now()});
+  save(d);render();
+}
+function editBal(id){
+  var d=load(),e=null;
+  d.entries.forEach(function(x){if(x.id===id)e=x});
+  if(!e)return;
+  var v=prompt('Correct balance ₹ podunga',e.balance!=null?e.balance:'');
+  if(v===null)return;
+  var nb=parseFloat(v);
+  if(isNaN(nb)||nb<0){alert('Amount sari illa');return}
+  if(!e.noCount&&e.balance!=null)e.amount=Math.round((e.amount+(nb-e.balance))*100)/100;
+  e.balance=nb;
+  e.note=(e.note||'').replace(/balance ₹[\d,]+(?:\.\d+)?/,'balance '+fmtAmt(nb));
+  if((e.note||'').indexOf('balance')<0)e.note=(e.note?e.note+' · ':'')+'balance '+fmtAmt(nb);
+  save(d);render();
+}
+function processSlice(){
+  if(!(window.Android&&Android.getSliceState))return;
+  var st=sliceState(); if(!st)return;
+  slicePaused=!!st.paused;
+  var pend=st.pending||[], ack=[];
+  if(pend.length&&!slicePaused){
+    var d=load(); d.processedIds=d.processedIds||[];
+    pend.sort(function(a,b){return a.time-b.time});
+    pend.forEach(function(ev){
+      ack.push(ev.id);
+      if(d.processedIds.indexOf(ev.id)>=0)return;
+      d.processedIds.push(ev.id);
+      var bank=ev.bank||'Bank';
+      if((d.disabledBanks||[]).some(function(x){return sameBank(x,bank)}))return;
+      addBankEntry(d,ev);
+    });
+    d.processedIds=d.processedIds.slice(-500);
+    save(d);
+    if(window.Android.ackSlicePending)Android.ackSlicePending(JSON.stringify(ack));
+    render();
+  }
+  renderSlice(st);
+}
+function renderSlice(st){
+  st=st||sliceState();
+  var el=document.getElementById('sliceStatus'), last=document.getElementById('sliceLast'),
+      btn=document.getElementById('slicePauseBtn');
+  if(!st){el.textContent='Auto update indha phone app-la dhaan work aagum.';btn.style.display='none';return}
+  slicePaused=!!st.paused;
+  el.innerHTML=st.access
+    ?(slicePaused?'⏸️ Auto update PAUSED — bank cash maarinaalum app maaradhu.'
+                  :'✅ Auto update ON — ⭐ Main Account '+primaryBank()+' cash mattum total-a maathum; matha ON bank history mattum.')
+    :'⚠️ Auto update OFF — keezha button tap panni notification access Allow kudunga.';
+  btn.textContent=slicePaused?'▶️ MASTER Auto Update: OFF — ON panna tap pannunga':'⏸️ MASTER Auto Update: ON — DISABLE panna tap pannunga';
+  if(st.lastTime){
+    var dt=new Date(st.lastTime);
+    last.textContent='Kadaisi auto update: '+dt.toLocaleDateString('en-IN')+' '+dt.toLocaleTimeString('en-IN')
+      +(st.lastAmount?' · '+fmt(st.lastAmount)+' '+(st.lastType||''):'')
+      +(st.lastBalance?' · '+(st.lastBank||'Bank')+' balance '+fmt(st.lastBalance):'');
+  } else last.textContent='Innum auto update varala. Bank-la cash vandha/ponna notification vandhadhum inga theriyum.';
+}
+
+/* ---- v2.0 extras: balance now + chart, income/expense, EMI, reminder, PIN ---- */
+function bankBalances(d){
+  var map={};
+  d.entries.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0)}).forEach(function(e){
+    if(e.balance!=null)map[entryBank(e)]={bank:entryBank(e),balance:+e.balance,ts:e.ts||0};
+  });
+  return Object.keys(map).map(function(k){return map[k]});
+}
+function renderExtras(){
+  var d=load(), prim=d.primaryBank||'IDBI Bank';
+  var bals=bankBalances(d);
+  var el=document.getElementById('balNow');
+  if(el){
+    el.innerHTML=bals.length?bals.map(function(b){
+      return '<div class="row"><div>🏦 '+esc(b.bank)+(sameBank(b.bank,prim)?' <b style="color:#ffd75e">⭐ MAIN</b>':'')
+        +'<div class="meta">'+esc(new Date(b.ts).toLocaleString('en-IN'))+'</div></div>'
+        +'<div class="amt">'+fmtAmt(b.balance)+'</div></div>'}).join('')
+      :'<div class="note">Bank notification vandhadhum inga latest balance theriyum. Illana keela manual balance set pannunga.</div>';
+  }
+  drawChart(d,prim);
+  var now=new Date(), mk=now.getFullYear()+'-'+now.getMonth(), inc=0, exp=0;
+  d.entries.forEach(function(e){
+    if(e.kind!=='cashflow')return;
+    var dt=new Date(e.ts||e.date);
+    if(dt.getFullYear()+'-'+dt.getMonth()!==mk)return;
+    if(e.type==='income')inc+=+e.txnAmount||0; else exp+=+e.txnAmount||0;
+  });
+  var im=document.getElementById('incMonth'), em=document.getElementById('expMonth');
+  if(im)im.textContent=fmt(inc);
+  if(em)em.textContent=fmt(exp);
+  renderEmi(d,prim);
+}
+function drawChart(d,prim){
+  var cv=document.getElementById('balChart'); if(!cv||!cv.getContext)return;
+  var pts=d.entries.filter(function(e){return e.balance!=null&&sameBank(entryBank(e),prim)})
+    .sort(function(a,b){return (a.ts||0)-(b.ts||0)}).slice(-30);
+  var ctx=cv.getContext('2d'), W=cv.width, H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='rgba(255,255,255,.65)';ctx.font='20px system-ui';
+  if(pts.length<2){ctx.fillText('Balance chart: 2+ entries vandha theriyum',14,H/2);return}
+  var vals=pts.map(function(e){return +e.balance});
+  var min=Math.min.apply(null,vals), max=Math.max.apply(null,vals);
+  if(max===min){max+=1;min-=1}
+  var pad=34;
+  ctx.strokeStyle='rgba(255,215,94,.35)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(pad,12);ctx.lineTo(pad,H-30);ctx.lineTo(W-12,H-30);ctx.stroke();
+  ctx.strokeStyle='#ffd75e';ctx.lineWidth=4;ctx.beginPath();
+  pts.forEach(function(e,i){
+    var x=pad+(W-pad-24)*(i/(pts.length-1));
+    var y=16+(H-56)*(1-((+e.balance-min)/(max-min)));
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+  ctx.fillStyle='#8ff5b2';
+  pts.forEach(function(e,i){
+    var x=pad+(W-pad-24)*(i/(pts.length-1));
+    var y=16+(H-56)*(1-((+e.balance-min)/(max-min)));
+    ctx.beginPath();ctx.arc(x,y,5,0,7);ctx.fill();
+  });
+  ctx.fillStyle='rgba(255,255,255,.8)';
+  ctx.fillText(fmtAmt(max),pad,24);
+  ctx.fillText(fmtAmt(min),pad,H-8);
+  ctx.fillText('Latest '+fmtAmt(vals[vals.length-1]),W-230,24);
+}
+function addCash(type){
+  var a=parseFloat(document.getElementById('cfAmt').value);
+  if(!a||a<=0){alert('Amount podunga Jack');return}
+  var d=load();
+  d.entries.push({id:Date.now()+'_'+Math.random().toString(36).slice(2,7),ts:Date.now(),
+    kind:'cashflow',type:type,txnAmount:a,amount:0,noCount:true,date:today(),
+    note:(type==='income'?'Income':'Expense')+' '+fmtAmt(a)+(document.getElementById('cfNote').value.trim()?' · '+document.getElementById('cfNote').value.trim():'')});
+  save(d);document.getElementById('cfAmt').value='';document.getElementById('cfNote').value='';render();
+}
+function nextEmiDate(day){
+  var now=new Date(); now.setHours(0,0,0,0);
+  function mk(y,m){var last=new Date(y,m+1,0).getDate();return new Date(y,m,Math.min(day,last))}
+  var d=mk(now.getFullYear(),now.getMonth());
+  if(d<now)d=mk(now.getFullYear(),now.getMonth()+1);
+  return d;
+}
+function addEmi(){
+  var name=document.getElementById('emiName').value.trim();
+  var amt=parseFloat(document.getElementById('emiAmt').value);
+  var date=document.getElementById('emiDate').value;
+  if(!name||!amt||amt<=0||!date){alert('EMI name, amount, date podunga Jack');return}
+  var d=load(); d.emis=d.emis||[];
+  d.emis.push({id:Date.now()+'',name:name,amount:amt,day:new Date(date+'T00:00:00').getDate()});
+  save(d);
+  document.getElementById('emiName').value='';document.getElementById('emiAmt').value='';
+  render();
+}
+function delEmi(id){if(!confirm('Indha EMI delete pannava?'))return;
+  var d=load();d.emis=(d.emis||[]).filter(function(e){return e.id!==id});save(d);render()}
+function renderEmi(d,prim){
+  var list=document.getElementById('emiList'), sum=document.getElementById('emiSummary');
+  if(!list)return;
+  var emis=(d.emis||[]).map(function(e){return {id:e.id,name:e.name,amount:+e.amount,day:e.day,next:nextEmiDate(e.day)}})
+    .sort(function(a,b){return a.next-b.next});
+  var horizon=new Date(); horizon.setDate(horizon.getDate()+30);
+  var total30=emis.filter(function(e){return e.next<=horizon}).reduce(function(s,e){return s+e.amount},0);
+  var bal=latestBalance(prim);
+  var html='<div class="meta">Adutha 30 naal EMI total: <b style="color:#ffd75e">'+fmt(total30)+'</b></div>';
+  if(bal!=null){
+    html+= total30>bal
+      ? '<div class="meta" style="color:#fca5a5;font-weight:800">⚠️ Main balance '+fmtAmt(bal)+' — EMI-ku innum '+fmt(total30-bal)+' thevai!</div>'
+      : '<div class="meta" style="color:#8ff5b2;font-weight:800">✅ Main balance '+fmtAmt(bal)+' — EMI-ku podhum, meedhi '+fmt(bal-total30)+'</div>';
+  } else html+='<div class="meta">Main bank balance theriyala — notification illa manual set pannunga.</div>';
+  sum.innerHTML=html;
+  list.innerHTML=emis.length?emis.map(function(e){
+    return '<div class="row"><div><b>'+esc(e.name)+'</b><div class="meta">Due: '
+      +e.next.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' (monthly)</div></div>'
+      +'<div style="display:flex;align-items:center"><span class="amt">'+fmt(e.amount)+'</span>'
+      +'<button class="del" onclick="delEmi(\''+e.id+'\')">Delete</button></div></div>'}).join('')
+    :'<div class="note">Innum EMI add pannala.</div>';
+}
+var remOn=false;
+function renderReminder(){
+  var btn=document.getElementById('remBtn'), st=document.getElementById('remStatus');
+  if(!(window.Android&&Android.getReminderState)){if(st)st.textContent='Reminder phone app-la dhaan work aagum.';return}
+  try{
+    var r=JSON.parse(Android.getReminderState()); remOn=!!r.enabled;
+    document.getElementById('remTime').value=String(r.hour).padStart(2,'0')+':'+String(r.minute).padStart(2,'0');
+  }catch(e){}
+  if(btn)btn.textContent=remOn?'⏰ Reminder ON — OFF panna tap pannunga':'Reminder ON pannu';
+  if(st)st.textContent=remOn?'Daily reminder ON. Notification permission Allow kudunga.':'Reminder OFF.';
+}
+function toggleReminder(){
+  if(!(window.Android&&Android.setReminder)){alert('Reminder phone app-la dhaan work aagum');return}
+  var t=document.getElementById('remTime').value||'20:00';
+  var parts=t.split(':');
+  Android.setReminder(!remOn,parseInt(parts[0])||20,parseInt(parts[1])||0);
+  setTimeout(renderReminder,300);
+}
+function pinHash(pin){var h=5381;for(var i=0;i<pin.length;i++)h=((h<<5)+h+pin.charCodeAt(i))>>>0;return 'h'+h}
+function setPin(){
+  var d=load();
+  var pin=prompt(d.pinHash?'Pudhu PIN podunga (remove panna empty vidunga)':'PIN podunga (4+ numbers)');
+  if(pin===null)return;
+  pin=pin.trim();
+  if(!pin){delete d.pinHash;save(d);alert('PIN lock remove aayiduchu');return}
+  if(pin.length<4){alert('PIN 4 numbers-ku mela irukkanum');return}
+  var again=prompt('PIN marupadiyum podunga');
+  if(again!==pin){alert('PIN match aagala');return}
+  d.pinHash=pinHash(pin);save(d);alert('🔒 PIN lock ON. App open pannum podhu PIN kekkum. PIN marandha app data clear pannanum, nyabagam vechukonga!');
+}
+function unlockPin(){
+  var d=load(), v=document.getElementById('pinInput').value.trim();
+  if(pinHash(v)===d.pinHash){document.getElementById('pinLock').style.display='none'}
+  else alert('PIN thappu Jack');
+}
+(function(){var d=load();if(d.pinHash)document.getElementById('pinLock').style.display='block'})();
+
+render();
+renderBankUI();
+renderReminder();
+processSlice();
+setInterval(processSlice,15000);
+document.addEventListener('visibilitychange',function(){if(!document.hidden)processSlice()});
+</script></body></html>
